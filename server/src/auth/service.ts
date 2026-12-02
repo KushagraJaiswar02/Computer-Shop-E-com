@@ -1,0 +1,74 @@
+import { createHmac, randomBytes } from 'node:crypto';
+import argon2 from 'argon2';
+import { MongoServerError } from 'mongodb';
+import { User } from '../models/User.js';
+import type { z } from 'zod';
+import type { registration } from './validation.js';
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+type Account = InstanceType<typeof User>;
+function publicUser(user: Account) {
+  return {
+    id: user.id as string, name: user.name, email: user.email, role: user.role,
+    isActive: user.isActive, emailVerified: user.emailVerified,
+  };
+}
+export type PublicUser = ReturnType<typeof publicUser>;
+
+function hashPassword(value: string) {
+  return argon2.hash(value, { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 1 });
+}
+const dummyHash = await hashPassword(randomBytes(32).toString('hex'));
+
+export interface Identity { userId: string; credentialTag: string }
+
+// The tag changes atomically with the stored password, including for logins racing a change.
+function credentialTag(user: Account, secret: string) {
+  return createHmac('sha256', secret).update('auth-credential\0' + user.id + '\0' + user.passwordHash).digest('hex');
+}
+
+export async function registerCustomer(input: z.infer<typeof registration>) {
+  const passwordHash = await hashPassword(input.password);
+  try {
+    return publicUser(await User.create({ name: input.name, email: input.email, role: 'customer', passwordHash }));
+  } catch (error) {
+    if (error instanceof MongoServerError && error.code === 11000) {
+      throw new ApiError(409, 'Unable to register this account');
+    }
+    throw error;
+  }
+}
+
+export async function verifyLogin(email: string, password: string, secret: string) {
+  const account = await User.findOne({ email }).select('+passwordHash');
+  const valid = await argon2.verify(account?.passwordHash ?? dummyHash, password);
+  if (!valid || !account?.isActive) throw new ApiError(401, 'Invalid email or password');
+  const user = publicUser(account);
+  return { user, identity: { userId: user.id, credentialTag: credentialTag(account, secret) } };
+}
+
+async function currentAccount(identity: Identity, secret: string) {
+  const account = await User.findOne({ _id: identity.userId, isActive: true }).select('+passwordHash');
+  if (!account || credentialTag(account, secret) !== identity.credentialTag) return null;
+  return account;
+}
+
+export async function authenticatedUser(identity: Identity, secret: string) {
+  const account = await currentAccount(identity, secret);
+  return account && publicUser(account);
+}
+
+export async function changePassword(identity: Identity, current: string, next: string, secret: string) {
+  const account = await currentAccount(identity, secret);
+  if (!account) throw new ApiError(401, 'Authentication required');
+  if (!await argon2.verify(account.passwordHash, current)) throw new ApiError(403, 'Current password is incorrect');
+  const passwordHash = await hashPassword(next);
+  const result = await User.updateOne(
+    { _id: account._id, isActive: true, passwordHash: account.passwordHash },
+    { $set: { passwordHash } },
+  );
+  if (result.modifiedCount !== 1) throw new ApiError(401, 'Authentication required');
+}

@@ -1,0 +1,62 @@
+import { MongoClient } from 'mongodb';
+import { z } from 'zod';
+
+function validMongoTransport(value: string, production: boolean): boolean {
+  try {
+    // Constructing the client validates driver syntax and options without opening a connection.
+    const { options } = new MongoClient(value);
+    if (options.tlsInsecure || options.tlsAllowInvalidCertificates || options.tlsAllowInvalidHostnames ||
+        options.rejectUnauthorized === false || options.checkServerIdentity) return false;
+    if (!production || options.tls) return true;
+    return options.directConnection === true && options.hosts.length === 1 &&
+      ['127.0.0.1', '::1'].includes(options.hosts[0].host ?? '');
+  } catch {
+    return false;
+  }
+}
+
+const origin = z.string().transform((value, ctx) => {
+  const url = URL.parse(value.trim());
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.hostname.includes('*') ||
+      url.username || url.password || url.href !== url.origin + '/') {
+    ctx.addIssue({ code: 'custom', message: 'Expected an exact HTTP(S) origin' });
+    return z.NEVER;
+  }
+  return url.origin;
+});
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  MONGODB_URI: z.string().min(1),
+  SESSION_SECRET: z.string().regex(/^[0-9a-f]{64}$/i),
+  FRONTEND_ORIGINS: z.string().transform(value => value.split(',')).pipe(z.array(origin).min(1)),
+  SESSION_MAX_AGE_SECONDS: z.coerce.number().int().min(1).max(60 * 60 * 24 * 30).default(28800),
+  SESSION_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  TRUST_PROXY: z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]).refine(value => !value.endsWith('/0')).optional(),
+}).superRefine((env, ctx) => {
+  if (!validMongoTransport(env.MONGODB_URI, env.NODE_ENV === 'production')) {
+    ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message: 'Invalid database connection or TLS settings' });
+  }
+  if (env.SESSION_SAME_SITE === 'none' && env.NODE_ENV !== 'production') {
+    ctx.addIssue({ code: 'custom', path: ['SESSION_SAME_SITE'], message: 'None requires secure cookies' });
+  }
+  if (env.NODE_ENV === 'production' && env.FRONTEND_ORIGINS.some(value => !value.startsWith('https://'))) {
+    ctx.addIssue({ code: 'custom', path: ['FRONTEND_ORIGINS'], message: 'Production requires HTTPS origins' });
+  }
+});
+
+export type Environment = z.infer<typeof schema>;
+
+export function readEnvironment(source: NodeJS.ProcessEnv = process.env): Environment {
+  for (const key of ['DEBUG', 'NODE_DEBUG', 'MONGODB_LOG_COMMAND', 'MONGODB_LOG_ALL']) {
+    if (source[key]?.trim()) throw new Error('Invalid server environment: ' + key);
+  }
+  if (source.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw new Error('Invalid server environment: NODE_TLS_REJECT_UNAUTHORIZED');
+  const result = schema.safeParse(source);
+  if (!result.success) {
+    const keys = new Set(result.error.issues.map(issue => issue.path[0]));
+    throw new Error(`Invalid server environment: ${[...keys].join(', ')}`);
+  }
+  return result.data;
+}
