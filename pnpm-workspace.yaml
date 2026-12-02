@@ -1,2 +1,6 @@
+packages:
+  - '.'
+  - server
+
 allowBuilds:
-  esbuild: set this to true or false
+  argon2: true
