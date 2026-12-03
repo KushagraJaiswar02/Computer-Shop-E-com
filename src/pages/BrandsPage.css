@@ -1,8 +1,8 @@
 .brand-directory-card {
   --directory-accent: var(--directory-accent-color);
-  --directory-button-bg: color-mix(in srgb, var(--directory-accent) 80%, rgb(var(--color-overlay)));
-  --directory-button-ink: rgb(var(--color-on-primary));
-  --directory-accent-ink: color-mix(in srgb, var(--directory-accent) 75%, rgb(var(--color-overlay)));
+  --directory-button-bg: color-mix(in srgb, var(--directory-accent) 65%, rgb(var(--color-overlay)));
+  --directory-button-ink: rgb(var(--color-media-surface));
+  --directory-accent-ink: color-mix(in srgb, var(--directory-accent) 65%, rgb(var(--color-overlay)));
   background: var(--bg-surface);
   border-color: var(--border-color);
   animation: brand-directory-enter 420ms ease-out both;
@@ -12,7 +12,7 @@
 .dark .brand-directory-card {
   --directory-accent: var(--directory-accent-dark);
   --directory-button-bg: var(--directory-accent);
-  --directory-button-ink: rgb(var(--color-text));
+  --directory-button-ink: rgb(var(--color-media-text));
   --directory-accent-ink: var(--directory-accent);
 }
 
@@ -205,5 +205,11 @@
     transform: none;
   }
 }
-.brand-directory-browse{--directory-button-bg:rgb(var(--color-primary));--directory-button-ink:rgb(var(--color-on-primary))}
-.brand-directory-card[data-expanded=true]{background:var(--bg-surface)}
+
+.manufacturer {
+  --maker-ink: light-dark(color-mix(in srgb, var(--maker-color) 65%, black), var(--maker-highlight));
+  --maker-on-ink: light-dark(white, rgb(var(--color-media-text)));
+}
+
+.manufacturer .maker-heading { color: var(--maker-ink); }
+.manufacturer .maker-button { background: var(--maker-ink); border-color: var(--maker-ink); color: var(--maker-on-ink); }

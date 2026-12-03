@@ -264,4 +264,4 @@
 .shop-sticky-cart-container{padding-right:calc(var(--container-padding) + 48px)}
 .account-ui.shop-container>[role=status],.account-ui.shop-container>[role=alert]{max-width:32rem;margin-inline:auto}
 
-.storefront-app :is(a, button, input, select, textarea, summary):focus-visible { outline: 2px solid rgb(var(--brand)); outline-offset: 2px; }
+.storefront-app :is(a, button, input, select, textarea, summary):focus-visible { outline: 2px solid rgb(var(--color-focus-ring)); outline-offset: 2px; }

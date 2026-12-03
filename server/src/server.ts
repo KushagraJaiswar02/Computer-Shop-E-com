@@ -4,19 +4,22 @@ import mongoose from 'mongoose';
 import { createApp } from './app.js';
 import { connectDatabase } from './config/database.js';
 import { readEnvironment } from './config/env.js';
+import { startExpiryWorker } from './orders/worker.js';
 
 async function start() {
   const env = readEnvironment();
   const connection = await connectDatabase(env.MONGODB_URI);
   const app = await createApp(env, connection);
   const server = createServer(app);
-  server.listen(env.PORT);
+  server.listen(env.PORT, '127.0.0.1');
   await once(server, 'listening');
+  const stopWorker = startExpiryWorker(connection);
   console.info(`API listening on port ${env.PORT}`);
 
   const shutdown = () => {
     server.close(async (error) => {
       try {
+        await stopWorker();
         await mongoose.disconnect();
         if (error) throw error;
       } catch {

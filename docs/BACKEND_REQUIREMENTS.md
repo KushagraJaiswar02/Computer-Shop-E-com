@@ -18,4 +18,4 @@ Authenticated session/login/logout and profile endpoints; permission-checked lis
 
 ## Demo access must be removed before launch
 
-Remove DEMO_MODE, the seeded demo admin account and its login button before launch. Real admin accounts must be created server-side. PUBLIC_DEMO_ACCESS must remain disabled in production; it is a development-only preview override.
+Storefront authentication uses server sessions. Admin accounts must be provisioned on the server; catalogue demo mode only controls local fixtures.

@@ -9,7 +9,7 @@ export const ProductSpecsTabs: React.FC<ProductSpecsTabsProps> = ({ product }) =
   const [activeTab, setActiveTab] = useState<'specs' | 'description'>('specs');
 
   // Group attributes by section
-  const groupedAttributes: Record<string, typeof product.attributes> = {};
+  const groupedAttributes: Record<string, typeof product.attributes> = Object.create(null);
   product.attributes.forEach((attr) => {
     const grp = attr.group || 'Technical Details';
     if (!groupedAttributes[grp]) groupedAttributes[grp] = [];

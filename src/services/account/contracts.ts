@@ -1,11 +1,10 @@
-import { CartItem, CustomerAddress, HardwareEnquiry, Order } from '../../types';
+import { CustomerAddress, HardwareEnquiry, Order } from '../../types';
 
-export interface AccountUser { id: string; name: string; email: string; phone: string; role: 'customer' | 'admin'; }
-export type ProfileInput = Pick<AccountUser, 'name' | 'email' | 'phone'>;
+export interface AccountUser { id: string; name: string; email: string; isActive: boolean; emailVerified: boolean; role: 'customer' | 'admin'; }
 export interface LoginInput { email: string; password: string; }
-export interface RegisterInput extends ProfileInput { password: string; }
+export interface RegisterInput extends LoginInput { name: string; }
 export interface PasswordInput { currentPassword: string; newPassword: string; confirmPassword: string; }
-export interface AccountBasket { cart: CartItem[]; wishlist: string[]; }
+export interface AccountBasket { wishlist: string[]; }
 export type AccountOrderStatus = 'Placed' | 'Confirmed' | 'Shipped' | 'Delivered' | 'Cancelled';
 export interface AccountOrder {
   id: string;
@@ -44,7 +43,6 @@ export interface AuthService {
   login(input: LoginInput): Promise<AccountUser>;
   logout(): Promise<void>;
   getCurrentUser(): Promise<AccountUser | null>;
-  updateProfile(input: ProfileInput): Promise<AccountUser>;
   changePassword(input: PasswordInput): Promise<void>;
 }
 export interface OrdersService {
@@ -64,7 +62,7 @@ export interface AddressesService {
   setDefault(id: string): Promise<void>;
 }
 export interface BasketService {
-  get(pendingGuest?: AccountBasket): Promise<AccountBasket>;
+  get(): Promise<AccountBasket>;
   mergeGuestIntoAccount(guest: AccountBasket, mergeToken: string): Promise<AccountBasket>;
   save(userId: string, basket: AccountBasket): Promise<void>;
 }

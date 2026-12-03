@@ -23,7 +23,7 @@ export const MobileNavMenu: React.FC<MobileNavMenuProps> = ({ isOpen, onClose, c
             const Icon = category.icon;
             const open = expanded === category.slug;
             const panelId = `${id}-${category.slug}`;
-            return category.count === 0 ? <div key={category.slug} className="category-menu-empty"><Icon aria-hidden="true" className="h-4 w-4" /><span>{category.name}</span><small>Coming soon</small></div> : (
+            return (
               <div key={category.slug}>
                 <button type="button" className="category-mobile-category" aria-expanded={open} aria-controls={panelId} onClick={() => setExpanded(current => current === category.slug ? null : category.slug)}>
                   <Icon aria-hidden="true" className="h-4 w-4" /><span>{category.name}</span><ChevronDown aria-hidden="true" className={`ml-auto h-4 w-4 ${open ? 'rotate-180' : ''}`} />

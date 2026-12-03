@@ -1,0 +1,66 @@
+import { z } from 'zod';
+
+export const slug = z.string().max(96).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const name = z.string().trim().min(1).max(180);
+const description = z.string().trim().max(4000);
+const image = z.string().max(2048).refine(value => {
+  if (/[\\\s]/.test(value)) return false;
+  if (value.startsWith('/') && !value.startsWith('//')) return true;
+  const url = URL.parse(value);
+  return url?.protocol === 'https:' && !url.username && !url.password;
+});
+const nonEmpty = (value: object) => Object.keys(value).length > 0;
+export const maxStock = 1_000_000;
+const money = z.int().min(0).max(10_000_000_000);
+
+const categoryFields = z.strictObject({
+  name, description: description.default(''), image: image.optional(), iconName: name.optional(),
+  featuredTechSpecs: z.array(name).max(32).default([]), order: z.int().min(0).max(10000).default(0),
+});
+export const createCategory = categoryFields.extend({ slug, parentId: slug.nullable().default(null) });
+// Patch schemas omit defaults so changing one field preserves all others.
+export const editCategory = z.strictObject({
+  name, description, image, iconName: name, featuredTechSpecs: z.array(name).max(32), order: z.int().min(0).max(10000),
+}).partial().refine(nonEmpty);
+
+const productFields = z.strictObject({
+  name, sku: z.string().trim().min(1).max(80).toUpperCase(), brandId: slug, brandName: name,
+  categoryId: slug, subcategoryId: slug.nullable(), series: name.nullable(),
+  priceMinor: money, originalPriceMinor: money.nullable(),
+  shortDescription: z.string().trim().max(2000), description,
+  images: z.array(image).max(12),
+  attributes: z.array(z.strictObject({ name, value: name, group: name.optional() })).max(80),
+  warrantyMonths: z.int().min(0).max(240), isFeatured: z.boolean(), allowBackorder: z.boolean(),
+});
+export const createProduct = productFields.extend({
+  slug, subcategoryId: slug.nullable().default(null), series: name.nullable().default(null),
+  originalPriceMinor: money.nullable().default(null), shortDescription: productFields.shape.shortDescription.default(''),
+  description: description.default(''), images: productFields.shape.images.default([]),
+  attributes: productFields.shape.attributes.default([]), warrantyMonths: productFields.shape.warrantyMonths.default(0),
+  isFeatured: z.boolean().default(false), allowBackorder: z.boolean().default(false),
+});
+export const editProduct = productFields.partial().refine(nonEmpty);
+export const publish = z.strictObject({ published: z.boolean() });
+export const stockAdjustment = z.strictObject({
+  adjustmentId: z.uuid(), delta: z.int().min(-maxStock).max(maxStock).refine(n => n !== 0),
+  reason: z.enum(['delivery','correction','damage','return']),
+});
+
+const pageNumber = z.string().regex(/^[1-9]\d{0,4}$/).transform(Number);
+const rupees = z.string().regex(/^\d{1,9}(?:\.\d{1,2})?$/).transform(value => {
+  const [whole, fraction = ''] = value.split('.');
+  return Number(whole) * 100 + Number(fraction.padEnd(2,'0'));
+}).pipe(money);
+export const listing = z.strictObject({
+  page: pageNumber.default(1), limit: pageNumber.pipe(z.number().max(100)).default(24),
+  q: z.string().trim().min(1).max(100).optional(), category: slug.optional(), subcategory: slug.optional(),
+  brand: z.string().max(512).transform(value => value.split(',')).pipe(z.array(slug).min(1).max(16)).optional(),
+  sort: z.enum(['featured','price-asc','price-desc','newest','discount']).default('featured'),
+  inStock: z.stringbool({ truthy: ['true'], falsy: ['false'] }).optional(),
+  deal: z.stringbool({ truthy: ['true'], falsy: ['false'] }).optional(),
+  minPrice: rupees.optional(), maxPrice: rupees.optional(),
+}).refine(v => v.minPrice === undefined || v.maxPrice === undefined || v.minPrice <= v.maxPrice);
+export type CategoryInput = z.infer<typeof createCategory>;
+export type ProductInput = z.infer<typeof createProduct>;
+export type Listing = z.infer<typeof listing>;
+export type Adjustment = z.infer<typeof stockAdjustment>;

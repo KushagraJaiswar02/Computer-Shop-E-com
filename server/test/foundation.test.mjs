@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:net';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 import argon2 from 'argon2';
-import MongoStore from 'connect-mongo';
-import { MongoClient } from 'mongodb';
+import session from 'express-session';
 import { readEnvironment } from '../dist/config/env.js';
 import { sessionOptions } from '../dist/config/session.js';
 import { User } from '../dist/models/User.js';
@@ -62,6 +63,8 @@ test('invalid URIs, origins, secrets, cookie options and ports are rejected', ()
   const invalid = [
     { NODE_ENV: 'production', MONGODB_URI: 'mongodb://db.example.test/data' },
     { NODE_ENV: 'production', MONGODB_URI: 'mongodb://db.example.test/data?tls=true&tlsInsecure=true' },
+    ...['/?tls=true', '/shop?tls=true&readPreference=secondaryPreferred', '/shop?tls=true&w=1'].map(path =>
+      ({ NODE_ENV: 'production', FRONTEND_ORIGINS: 'https://store.example.test', MONGODB_URI: 'mongodb://db.example.test' + path })),
     { TRUST_PROXY: '0.0.0.0/0' }, { DEBUG: '*' }, { NODE_ENV: 'prod' }, { MONGODB_URI: 'https://localhost/test' },
     { SESSION_SECRET: 'weak' }, { PORT: '65536' }, { PORT: '' }, { TRUST_PROXY: 'true' },
     { FRONTEND_ORIGINS: '*' }, { FRONTEND_ORIGINS: 'https://*.test' },
@@ -69,33 +72,31 @@ test('invalid URIs, origins, secrets, cookie options and ports are rejected', ()
     { NODE_ENV: 'production', FRONTEND_ORIGINS: 'http://store.test' },
     { SESSION_SAME_SITE: 'none' }, { SESSION_MAX_AGE_SECONDS: '0' },
   ];
-  for (const override of invalid) assert.throws(() => readEnvironment({ ...source, ...override }), /Invalid server environment/);
-  assert.equal(readEnvironment({ ...source, NODE_ENV: 'production', MONGODB_URI: 'mongodb://db.example.test/data?tls=true' }).NODE_ENV, 'production');
+  for (const override of invalid) assert.throws(() => readEnvironment({
+    ...source, FRONTEND_ORIGINS: 'https://store.example.test', ...override,
+  }), /Invalid server environment/);
+  assert.throws(() => readEnvironment({ ...source, NODE_ENV: 'production' }), /FRONTEND_ORIGINS/);
+  assert.equal(readEnvironment({ ...source, FRONTEND_ORIGINS: 'https://store.example.test', NODE_ENV: 'production', MONGODB_URI: 'mongodb://db.example.test/data?tls=true' }).NODE_ENV, 'production');
   for (const flag of ['tlsAllowInvalidHostnames', 'tlsAllowInvalidCertificates']) {
-    assert.throws(() => readEnvironment({ ...source, NODE_ENV: 'production',
+    assert.throws(() => readEnvironment({ ...source, NODE_ENV: 'production', FRONTEND_ORIGINS: 'https://store.example.test',
       MONGODB_URI: 'mongodb://db.example.test/data?tls=true&' + flag + '=true' }), /MONGODB_URI/);
   }
   assert.deepEqual(readEnvironment(source).FRONTEND_ORIGINS, ['https://store.example.test', 'https://admin.example.test']);
 });
 
 test('session defaults and production cookie restrictions', async () => {
-  const client = new MongoClient(source.MONGODB_URI);
-  const store = MongoStore.create({ client, autoRemove: 'disabled' });
-  try {
-    const config = readEnvironment(source);
-    const local = sessionOptions(config, store);
-    assert.equal(local.store, store);
-    assert.equal(local.rolling, true);
-    assert.equal(local.name, 'compshop.sid');
-    assert.equal(local.saveUninitialized, false);
-    assert.equal(local.resave, false);
-    assert.deepEqual(local.cookie, { httpOnly: true, secure: false, path: '/', sameSite: 'lax', maxAge: 28800000 });
-    const prod = sessionOptions(readEnvironment({ ...source, NODE_ENV: 'production', SESSION_SAME_SITE: 'none', SESSION_MAX_AGE_SECONDS: '900' }), store);
-    assert.equal(prod.name, '__Host-compshop.sid');
-    assert.deepEqual(prod.cookie, { httpOnly: true, secure: true, path: '/', sameSite: 'none', maxAge: 900000 });
-  } finally {
-    await client.close();
-  }
+  const store = new session.MemoryStore();
+  const config = readEnvironment(source);
+  const local = sessionOptions(config, store);
+  assert.equal(local.store, store);
+  assert.equal(local.rolling, true);
+  assert.equal(local.name, 'compshop.sid');
+  assert.equal(local.saveUninitialized, false);
+  assert.equal(local.resave, false);
+  assert.deepEqual(local.cookie, { httpOnly: true, secure: false, path: '/', sameSite: 'lax', maxAge: 28800000 });
+  const prod = sessionOptions(readEnvironment({ ...source, FRONTEND_ORIGINS: 'https://store.example.test', NODE_ENV: 'production', SESSION_SAME_SITE: 'lax', SESSION_MAX_AGE_SECONDS: '900' }), store);
+  assert.equal(prod.name, '__Host-compshop.sid');
+  assert.deepEqual(prod.cookie, { httpOnly: true, secure: true, path: '/', sameSite: 'lax', maxAge: 900000 });
 });
 
 test('an unavailable database prevents startup and keeps credentials out of logs', async () => {
@@ -104,7 +105,8 @@ test('an unavailable database prevents startup and keeps credentials out of logs
   try {
     const credentials = randomBytes(16).toString('hex');
     const uri = `mongodb://test:${credentials}@127.0.0.1:${unavailable.address().port}/test`;
-    await assert.rejects(promisify(execFile)(process.execPath, ['dist/server.js'], {
+    const serverEntry = fileURLToPath(new URL('../dist/server.js', import.meta.url));
+    await assert.rejects(promisify(execFile)(process.execPath, [serverEntry], {
       env: { ...process.env, ...source, MONGODB_URI: uri, PORT: '3001' }, timeout: 20000,
     }), err => {
       assert.equal(err.code, 1);

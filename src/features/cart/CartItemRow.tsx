@@ -29,7 +29,7 @@ export const CartItemRow: React.FC<CartItemRowProps> = ({ item, stock, onQuantit
         <span className="min-w-5 text-center text-xs font-bold font-sans text-main dark:text-main">{item.quantity}</span>
         <button type="button" onClick={() => onQuantityChange(item.product.id, item.quantity + 1)} disabled={item.quantity >= stock} aria-label={`Increase quantity of ${item.product.name}`} className="cart-row-control h-10 w-10 disabled:opacity-40"><Plus aria-hidden="true" className="h-3.5 w-3.5" /></button>
       </div>
-      <span className="whitespace-nowrap text-sm font-bold font-sans text-main dark:text-main price">{formatPrice(item.unitPrice * item.quantity)}</span>
+      <span className="whitespace-nowrap text-sm font-bold font-sans text-main dark:text-main price">{formatPrice(item.lineTotal ?? 0)}</span>
     </div>
     {item.quantity > stock && <p role="status" className="mt-2 text-xs text-warning-ink dark:text-warning-ink">{stock === 0 ? 'Currently out of stock. Remove this item or move it to your wishlist.' : `Only ${stock} available. Reduce the quantity before checkout.`}</p>}
     <button type="button" onClick={() => onMoveToWishlist(item.product.id)} className="cart-row-control mt-1 min-h-10 gap-1.5 px-1 text-xs text-muted dark:text-main" aria-label={`Move ${item.product.name} to wishlist`}><Heart aria-hidden="true" className="h-3.5 w-3.5" />Move to wishlist</button>

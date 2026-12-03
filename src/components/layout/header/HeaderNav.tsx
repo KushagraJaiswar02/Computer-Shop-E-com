@@ -8,7 +8,7 @@ import './HeaderNav.css';
 
 export const HeaderNav: React.FC = () => {
   const categories = useCategoryDirectory();
-  const available = categories.filter(category => category.count > 0);
+  const available = categories;
   const desktop = useMediaQuery('(min-width: 1024px)');
   const location = useLocation();
   const id = `categories-${useId().replace(/:/g, '')}`;
@@ -90,7 +90,6 @@ export const HeaderNav: React.FC = () => {
             <div className="category-menu-tabs" role="tablist" aria-label="Hardware categories" aria-orientation="vertical">
               {categories.map(category => {
                 const Icon = category.icon;
-                if (!category.count) return <div key={category.slug} className="category-menu-empty"><Icon aria-hidden="true" className="h-4 w-4" /><span>{category.name}</span><small>Coming soon</small></div>;
                 return <button key={category.slug} ref={node => { if (node) tabs.current.set(category.slug, node); else tabs.current.delete(category.slug); }} id={`${id}-tab-${category.slug}`} type="button" role="tab" aria-selected={selected?.slug === category.slug} aria-controls={`${id}-details`} tabIndex={selected?.slug === category.slug ? 0 : -1} className="category-menu-tab" onPointerEnter={event => {
                   if (event.pointerType === 'touch') return;
                   window.clearTimeout(switching.current);

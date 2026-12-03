@@ -22,7 +22,6 @@ export const EnquiryPage: React.FC = () => {
     if (!user) return;
     setCustomerName(current => current || user.name);
     setEmail(current => current || user.email);
-    setPhone(current => current || user.phone);
   }, [user?.id]);
 
   const handleSubmit = async (e: React.FormEvent) => {

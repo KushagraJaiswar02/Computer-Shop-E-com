@@ -1,3 +1,4 @@
+import { CartProvider } from './features/cart/useCart';
 import { BrandDocumentTitle } from './components/layout/BrandDocumentTitle';
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
@@ -13,8 +14,7 @@ import { BrandsPage } from './pages/BrandsPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
 import { WishlistPage } from './pages/WishlistPage';
 import { CartPage } from './pages/CartPage';
-import { CheckoutPage } from './pages/CheckoutPage';
-import { OrderConfirmationPage } from './pages/OrderConfirmationPage';
+import { CheckoutPage } from './features/checkout/Checkout';
 import { ComparePage } from './pages/ComparePage';
 import { EnquiryPage } from './pages/EnquiryPage';
 import { AboutPage } from './pages/AboutPage';
@@ -28,7 +28,7 @@ import { AuthProvider } from './features/account/useAuth';
 import { ProtectedAccountRoute, LegacyAuthRedirect } from './features/account/ProtectedAccountRoute';
 import { AccountDashboard } from './features/account/AccountDashboard';
 import { AccountDetails } from './features/account/AccountDetails';
-import { AccountOrders, AccountOrderDetail } from './features/account/AccountOrders';
+import { AccountOrders, AccountOrderDetail } from './features/checkout/Orders';
 import { AccountRequests } from './features/account/AccountRequests';
 import { AccountAddresses } from './features/account/AccountAddresses';
 import { accountConfig } from './config/account';
@@ -50,8 +50,8 @@ import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
 export const App: React.FC = () => {
   return (
     <StoreProvider>
-      <BrowserRouter>
-        <AuthProvider>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AuthProvider><CartProvider>
           <BrandDocumentTitle />
           <Routes>
             {/* Customer Storefront Routes */}
@@ -65,11 +65,9 @@ export const App: React.FC = () => {
               <Route path="brand/:brandId/:seriesId" element={<ResponsivePage screen="brand" desktop={<BrandPage />} />} />
               <Route path="brands" element={<ResponsivePage screen="brands" desktop={<BrandsPage />} />} />
               <Route path="brands/:brandSlug" element={<ResponsivePage screen="brand" desktop={<BrandPage />} />} />
-              <Route path="product/:slug" element={<ResponsivePage screen="product" desktop={<ProductDetailPage />} />} />
+              <Route path="product/:slug?" element={<ResponsivePage screen="product" desktop={<ProductDetailPage />} />} />
               <Route path="wishlist" element={<ResponsivePage screen="wishlist" desktop={<WishlistPage />} />} />
               <Route path="cart" element={<ResponsivePage screen="cart" desktop={<CartPage />} />} />
-              <Route path="checkout" element={<ResponsivePage screen="checkout" desktop={<CheckoutPage />} />} />
-              <Route path="order-confirmation/:orderId" element={<OrderConfirmationPage />} />
               <Route path="compare" element={<ResponsivePage screen="compare" desktop={<ComparePage />} />} />
               <Route path="search" element={<ResponsivePage screen="search" desktop={<ShopPage />} />} />
               <Route path="enquiry" element={<EnquiryPage />} />
@@ -79,6 +77,8 @@ export const App: React.FC = () => {
               <Route path="login" element={<ResponsivePage screen="login" desktop={<LoginPage />} />} />
               <Route path="register" element={<ResponsivePage screen="register" desktop={<RegisterPage />} />} />
               <Route element={<ProtectedAccountRoute />}>
+                <Route path="checkout" element={<CheckoutPage />} />
+                <Route path="order-confirmation/:orderId" element={<AccountOrderDetail />} />
                 <Route path="account" element={<ResponsivePage screen="account" desktop={<AccountPage />} />}>
                   <Route index element={<AccountDashboard />} />
                   <Route path="details" element={<AccountDetails />} />
@@ -117,7 +117,7 @@ export const App: React.FC = () => {
             </Route>
             </Route>
           </Routes>
-        </AuthProvider>
+        </CartProvider></AuthProvider>
       </BrowserRouter>
     </StoreProvider>
   );

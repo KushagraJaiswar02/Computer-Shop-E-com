@@ -44,7 +44,7 @@ export const ProductInfoBox: React.FC<ProductInfoBoxProps> = ({
   onOpenEnquiry,
 }) => {
   const isOutOfStock = product.stockStatus === 'out_of_stock' || product.stock <= 0;
-  const { brands, compareList } = useStore();
+  const { brands, compareList, loading } = useStore();
   const brand = brands.find(item => item.id === product.brandId);
   const highlights = extractSpecChips(product, 'highlights');
   const compareDisabled = !isCompared && compareList.length >= 4;
@@ -158,7 +158,7 @@ export const ProductInfoBox: React.FC<ProductInfoBoxProps> = ({
             </span>
             <button
               onClick={() => onQuantityChange(Math.min(product.stock, quantity + 1))}
-              disabled={isOutOfStock || quantity >= product.stock}
+              disabled={isOutOfStock || quantity >= Math.min(99, product.stock)}
               className="min-h-10 min-w-10 p-2 text-muted hover:text-main dark:text-main dark:hover:text-main disabled:opacity-40"
               aria-label="Increase quantity"
             >
@@ -170,7 +170,7 @@ export const ProductInfoBox: React.FC<ProductInfoBoxProps> = ({
           <KeycapButton
             variant="primary"
             size="md"
-            disabled={isOutOfStock}
+            disabled={isOutOfStock || loading}
             onClick={onAddToCart}
             className="min-h-11 flex-1 justify-center px-2 py-2.5 text-xs sm:text-sm font-bold"
           >

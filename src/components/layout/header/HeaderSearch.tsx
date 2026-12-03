@@ -4,6 +4,7 @@ import { Search, X, ArrowUpRight } from 'lucide-react';
 import { useStore } from '../../../context/StoreContext';
 import { KeyBadge } from '../../common/KeyBadge';
 import { formatPrice } from '../../../lib/utils';
+import { useProductSuggestions } from '../../../features/catalog/useCatalog';
 import type { Product } from '../../../types';
 import { useCategoryDirectory } from '../../../features/catalog/useCategoryDirectory';
 
@@ -13,18 +14,17 @@ export const HeaderSearch: React.FC = () => {
   const [query, setQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
-  const { registerSearchInputRef, products, brands } = useStore();
+  const { registerSearchInputRef, brands } = useStore();
   const categories = useCategoryDirectory();
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const listboxId = 'header-search-suggestions';
 
+  const matches = useProductSuggestions(query.trim().length >= 2 ? query : '');
   const suggestions = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
     if (normalizedQuery.length < 2) return [];
-    const matchingProducts: SearchSuggestion[] = products
-      .filter(product => [product.name, product.brandName, product.categoryName, product.subcategoryName || '', product.seriesName || '', product.sku, product.shortDescription, ...product.attributes.flatMap(attribute => [attribute.name, attribute.value])]
-        .some(value => value.toLocaleLowerCase().includes(normalizedQuery)))
+    const matchingProducts: SearchSuggestion[] = (matches.data ?? [])
       .slice(0, 6)
       .map(product => ({ id: `product-${product.id}`, kind: 'Product', label: product.name, detail: `${product.brandName} · ${product.categoryName} · ${product.sku}`, to: `/product/${product.slug}`, product }));
     const matchingCategories: SearchSuggestion[] = categories.filter(category => category.count > 0 && [category.name, category.description, ...category.subcategories.map(subcategory => subcategory.name)].some(value => value.toLocaleLowerCase().includes(normalizedQuery)))
@@ -34,7 +34,7 @@ export const HeaderSearch: React.FC = () => {
       .slice(0, 3)
       .map(brand => ({ id: `brand-${brand.id}`, kind: 'Brand', label: brand.name, detail: 'Browse brand catalog', to: `/brand/${brand.id}` }));
     return [...matchingProducts, ...matchingCategories, ...matchingBrands];
-  }, [products, categories, brands, query]);
+  }, [matches.data, categories, brands, query]);
 
   useEffect(() => {
     registerSearchInputRef(searchInputRef);
@@ -108,7 +108,7 @@ export const HeaderSearch: React.FC = () => {
                 </li>
               ))}
             </ul>
-          ) : <p role="status" className="px-4 py-3 text-xs text-muted dark:text-main">No matching products. Press Enter to search the full catalog.</p>}
+          ) : <p role="status" className="px-4 py-3 text-xs text-muted dark:text-main">{matches.error || (matches.loading ? 'Searching products…' : 'No matching products. Press Enter to search the full catalog.')}</p>}
           <button type="submit" className="flex min-h-10 w-full items-center gap-2 border-t border-border px-3 text-xs font-semibold text-accent hover:bg-surface-soft dark:border-border dark:text-accent dark:hover:bg-surface-elevated"><Search className="h-3.5 w-3.5" />Search all products for “{query.trim()}”</button>
         </div>
       )}

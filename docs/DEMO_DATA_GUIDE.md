@@ -2,12 +2,9 @@
 
 This browser-only fixture set is enabled only while `DEMO_MODE` is on. It uses small SVG placeholders, seeded date offsets relative to today, and example-only identities.
 
-## Demo access
+## Account access
 
-- Admin: `admin@example.test` / `DemoAdmin123!`
-- Customer: `demo@example.test` / `DemoPass123!`
-
-Both accounts exist only in demo mode. Remove demo mode and provision accounts on the server before launch.
+Sign in with a server account. Admin access requires a server-assigned admin role. Catalogue and activity fixtures remain available in demo mode.
 
 ## Fixture coverage
 
@@ -21,7 +18,7 @@ Both accounts exist only in demo mode. Remove demo mode and provision accounts o
 | Zero stock and two-unit stock | Disabled purchase state and admin low-stock attention cards |
 | 40% discount item | Discount badge and pricing calculations |
 | 110 orders over 90 days | Orders table, dashboard totals and status filters |
-| 24 example customers | Customer and account-facing data scenarios |
+| Example customer activity | Browser-local account records for demo scenarios |
 | 14 product requests and 12 enquiries | Requests and enquiries status filters |
 | Empty Webcams subcategory | Empty catalogue state |
 | ASUS ROG laptop and GPU fixtures | A series spanning two categories |

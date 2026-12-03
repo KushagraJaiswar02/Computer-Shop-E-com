@@ -3,7 +3,7 @@ export type StockStatus = 'in_stock' | 'low_stock' | 'backorder' | 'out_of_stock
 export interface TechnicalAttribute {
   name: string;
   value: string;
-  group?: 'General' | 'Performance' | 'Memory & Storage' | 'Display' | 'Ports & Connectivity' | 'Power & Thermal' | 'Physical & Warranty';
+  group?: string;
 }
 
 export interface ProductVariant {
@@ -108,6 +108,7 @@ export interface CartItem {
   quantity: number;
   selectedVariantId?: string;
   unitPrice: number;
+  lineTotal?: number;
 }
 
 export interface WishlistItem {

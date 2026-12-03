@@ -1,5 +1,4 @@
-// Placeholder categories. Replace after the shop confirms its real list.
-import { Laptop, CircuitBoard, Cpu, MemoryStick, HardDrive, Monitor, Keyboard, type LucideIcon } from 'lucide-react';
+import { Laptop, CircuitBoard, Cpu, MemoryStick, HardDrive, Monitor, Keyboard, createLucideIcon, type LucideIcon } from 'lucide-react';
 import type { Category, Product } from '../types';
 
 export interface CategoryConfig {
@@ -12,16 +11,16 @@ export interface CategoryConfig {
   subcategories?: { name: string; slug: string }[];
 }
 
-export const CATEGORY_CONFIG: CategoryConfig[] = [
-  { name: 'Laptops', slug: 'laptops', icon: Laptop, accentColor: 'rgb(var(--color-category-accent))' },
-  { name: 'Graphics Cards', slug: 'graphics-cards', icon: CircuitBoard, accentColor: 'rgb(var(--color-category-accent))' },
-  { name: 'Processors', slug: 'processors', icon: Cpu, accentColor: 'rgb(var(--color-category-accent))' },
-  { name: 'Memory', slug: 'memory-ram', icon: MemoryStick, accentColor: 'rgb(var(--color-category-accent))' },
-  { name: 'Storage', slug: 'storage-ssd', icon: HardDrive, accentColor: 'rgb(var(--color-category-accent))' },
-  { name: 'Motherboards', slug: 'motherboards', icon: CircuitBoard, accentColor: 'rgb(var(--color-category-accent))' },
-  { name: 'Monitors', slug: 'monitors', icon: Monitor, accentColor: 'rgb(var(--color-category-accent))' },
-  { name: 'Peripherals', slug: 'peripherals', icon: Keyboard, accentColor: 'rgb(var(--color-category-accent))' },
-];
+const GraphicsCard = createLucideIcon('GraphicsCard', [
+  ['path', { d: 'M2 5h2v14M4 7h17v10H4m4 0v2h8v-2', key: 'board' }],
+  ['circle', { cx: '9', cy: '12', r: '2', key: 'left-fan' }],
+  ['circle', { cx: '16', cy: '12', r: '2', key: 'right-fan' }],
+]);
+
+const icons: Record<string, LucideIcon> = {
+  laptops: Laptop, 'graphics-cards': GraphicsCard, processors: Cpu, 'memory-ram': MemoryStick,
+  'storage-ssd': HardDrive, motherboards: CircuitBoard, monitors: Monitor, peripherals: Keyboard,
+};
 
 export interface CategoryDirectoryEntry extends Omit<CategoryConfig, 'subcategories'> {
   id: string;
@@ -37,22 +36,11 @@ export const categoryListingUrl = (categoryId: string, subcategoryId?: string): 
   return `/shop?${params.toString()}`;
 };
 
-export const buildCategoryDirectory = (config: CategoryConfig[], products: Product[], catalog: Category[]): CategoryDirectoryEntry[] => config.map(entry => {
-  const category = catalog.find(item => item.slug === entry.slug || item.id === entry.slug);
-  const id = category?.id || entry.slug;
-  const categoryProducts = products.filter(product => product.categoryId === id);
-  const subcategories = new Map<string, CategoryDirectoryEntry['subcategories'][number]>();
-  categoryProducts.forEach(product => {
-    if (!product.subcategoryId) return;
-    const metadata = category?.subcategories.find(sub => sub.id === product.subcategoryId);
-    const slug = metadata?.slug || product.subcategoryId;
-    const configured = entry.subcategories?.find(sub => sub.slug === slug);
-    if (entry.subcategories && !configured) return;
-    const name = configured?.name || metadata?.name || product.subcategoryName;
-    if (!name) return;
-    const existing = subcategories.get(product.subcategoryId);
-    if (existing) existing.count++;
-    else subcategories.set(product.subcategoryId, { id: product.subcategoryId, slug, name, count: 1, href: categoryListingUrl(id, product.subcategoryId) });
-  });
-  return { ...entry, id, description: category?.description || '', count: categoryProducts.length, href: categoryListingUrl(id), subcategories: [...subcategories.values()] };
+export const buildCategoryDirectory = (products: Product[], catalog: Category[]): CategoryDirectoryEntry[] => catalog.map(category => {
+  const items = products.filter(p => p.categoryId === category.id);
+  return { id: category.id, slug: category.slug, name: category.name, description: category.description,
+    icon: icons[category.slug] ?? CircuitBoard, accentColor: 'rgb(var(--color-category-accent))',
+    count: items.length, href: categoryListingUrl(category.id),
+    subcategories: category.subcategories.map(sub => ({ ...sub, count: items.filter(p => p.subcategoryId === sub.id).length,
+      href: categoryListingUrl(category.id, sub.id) })) };
 });

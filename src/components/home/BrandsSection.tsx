@@ -16,7 +16,7 @@ export const BrandsSection: React.FC = () => {
         <div className="home-brand-rail">
           {brands.map(brand => (
             <Link key={brand.slug} to={`/shop?brand=${encodeURIComponent(brand.id)}`} aria-label={`Shop ${brand.name}`} className="home-brand-chip" style={{ color: brand.hoverColor }}>
-              {brand.logo ? <span aria-hidden="true" className="home-brand-logo" dangerouslySetInnerHTML={{ __html: brand.logo }} /> : <span className="text-xs font-bold text-media-ink">{brand.name}</span>}
+              {brand.logo ? <span aria-hidden="true" className="home-brand-logo" dangerouslySetInnerHTML={{ __html: brand.logo }} /> : <span className="text-xs font-bold" style={{ color: `color-mix(in srgb, ${brand.hoverColor} 65%, black)` }}>{brand.name}</span>}
             </Link>
           ))}
         </div>

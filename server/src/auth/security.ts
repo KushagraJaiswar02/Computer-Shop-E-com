@@ -35,8 +35,11 @@ export const requireCsrf: RequestHandler = (req, _res, next) => {
 };
 
 export async function destroySession(req: Request, res: Response, name: string, cookie: CookieOptions) {
-  await new Promise<void>((resolve, reject) => req.session.destroy(error => error ? reject(error) : resolve()));
-  res.clearCookie(name, { path: cookie.path, httpOnly: cookie.httpOnly, secure: cookie.secure === true, sameSite: cookie.sameSite });
+  try {
+    await new Promise<void>((resolve, reject) => req.session.destroy(error => error ? reject(error) : resolve()));
+  } finally {
+    res.clearCookie(name, { path: cookie.path, httpOnly: cookie.httpOnly, secure: cookie.secure === true, sameSite: cookie.sameSite });
+  }
 }
 
 export function requireAuth(secret: string, name: string, cookie: CookieOptions): RequestHandler {

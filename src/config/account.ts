@@ -7,15 +7,8 @@ export const accountConfig = {
   SHOW_MOCK_NOTICE: true,
   MOCK_LATENCY_MS: 240,
   STORAGE_KEY: 'compshop_mock_accounts_v1',
-  PASSWORD_MIN_LENGTH: 8,
+  PASSWORD_MIN_LENGTH: 15,
   MOBILE_QUERY: '(max-width: 767px)',
-  DEMO_USER: {
-    id: 'mock-demo-customer',
-    name: 'Demo Customer',
-    email: 'demo@example.test',
-    phone: '+1 202 555 0100',
-    password: 'DemoPass123!',
-  },
 };
 
 export const accountLabels = () => accountConfig.ORDER_MODE === 'enquiries'

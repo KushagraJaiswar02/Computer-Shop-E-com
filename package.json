@@ -4,9 +4,13 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "test:checkout:browser": "pnpm --filter @compshop/server build && node --test scripts/test-checkout-browser.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "test:auth:browser": "pnpm --filter @compshop/server build && node --test scripts/test-auth-browser.mjs",
+    "test:cart:browser": "pnpm --filter @compshop/server build && node --test scripts/test-cart-browser.mjs",
+    "test:catalog:browser": "pnpm --filter @compshop/server build && node --test scripts/test-catalog-browser.mjs",
     "check:demo": "node scripts/check-demo.mjs"
   },
   "dependencies": {
@@ -23,6 +27,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
+    "playwright-core": "1.58.2",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.16",
     "typescript": "^5.6.3",

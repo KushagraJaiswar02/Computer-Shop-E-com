@@ -1,7 +1,8 @@
+import { CatalogStatus, useProductPage, PageLinks } from '../features/catalog/useCatalog';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
-import { filterAndSortProducts } from '../features/catalog/filterUtils';
+
 import { ShopHeader } from '../features/catalog/ShopHeader';
 import { CategoryChipBar } from '../features/catalog/CategoryChipBar';
 import { ActiveFilterChips } from '../features/catalog/ActiveFilterChips';
@@ -10,10 +11,10 @@ import { MobileFilterDrawer } from '../features/catalog/MobileFilterDrawer';
 import { ProductGrid } from '../features/catalog/ProductGrid';
 import { EmptyResultsState } from '../features/catalog/EmptyResultsState';
 
-const PAGE_SIZE = 24;
+
 
 export const ShopPage: React.FC = () => {
-  const { products, categories, brands, homepageConfig } = useStore();
+  const { products, categories, brands } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Derive dynamic price bounds from the product catalog data
@@ -66,27 +67,10 @@ export const ShopPage: React.FC = () => {
   // Mobile drawer state
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
 
-  // Pagination / Load more state
-  const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
-
-  // Reset pagination whenever filters change
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [
-    activeCategory,
-    activeSubcategory,
-    rawBrand,
-    activeSearch,
-    isDealOnly,
-    inStockOnly,
-    minPriceParam,
-    maxPriceParam,
-    sortBy,
-  ]);
-
   // Update URL search parameters
   const updateFilter = (key: string, value: string | null) => {
     const next = new URLSearchParams(searchParams);
+    next.delete('page');
     if (key === 'price') {
       next.delete('minPrice');
       next.delete('maxPrice');
@@ -109,6 +93,7 @@ export const ShopPage: React.FC = () => {
   // Select category chip
   const handleSelectCategory = (categoryId: string | null) => {
     const next = new URLSearchParams(searchParams);
+    next.delete('page');
     if (!categoryId) {
       next.delete('category');
       next.delete('subcategory');
@@ -123,6 +108,7 @@ export const ShopPage: React.FC = () => {
   const handlePriceChange = (min: number, max: number) => {
     setPriceRange([min, max]);
     const next = new URLSearchParams(searchParams);
+    next.delete('page');
     if (min > minDataPrice) next.set('minPrice', min.toString());
     else next.delete('minPrice');
 
@@ -175,46 +161,16 @@ export const ShopPage: React.FC = () => {
     activeSearch,
   ]);
 
-  // Filtered & sorted products
-  const filteredProducts = useMemo(() => {
-    return filterAndSortProducts(products, {
-      searchQuery: activeSearch,
-      category: activeCategory,
-      subcategory: activeSubcategory,
-      brand: activeBrands,
-      isDealOnly,
-      dealProductIds: homepageConfig.dealProductIds,
-      minPrice: priceRange[0],
-      maxPrice: priceRange[1],
-      inStockOnly,
-      sortBy,
-    });
-  }, [
-    products,
-    homepageConfig.dealProductIds,
-    activeSearch,
-    activeCategory,
-    activeSubcategory,
-    activeBrands,
-    isDealOnly,
-    priceRange,
-    inStockOnly,
-    sortBy,
-  ]);
-
-  // Visible products for "Load More" pagination
-  const visibleProducts = useMemo(() => {
-    return filteredProducts.slice(0, visibleCount);
-  }, [filteredProducts, visibleCount]);
-
-  const hasMore = visibleCount < filteredProducts.length;
+  const result = useProductPage(searchParams);
+  const filteredProducts = result.data?.products ?? [];
+  const total = result.data?.total ?? 0;
 
   return (
     <div className="min-h-screen bg-surface-soft/70 dark:bg-surface/50 py-5 sm:py-7">
       <div className="shop-container ">
         {/* 1. Compact Header */}
         <ShopHeader
-          totalCount={filteredProducts.length}
+          totalCount={total}
           sortBy={sortBy}
           onSortChange={(val) => updateFilter('sort', val)}
           activeFilterCount={activeFilterCount}
@@ -270,13 +226,8 @@ export const ShopPage: React.FC = () => {
             />
 
             {/* Products Grid or Empty State */}
-            {filteredProducts.length > 0 ? (
-              <ProductGrid
-                products={visibleProducts}
-                hasMore={hasMore}
-                onLoadMore={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                totalCount={filteredProducts.length}
-              />
+            {result.error || result.loading ? <CatalogStatus {...result} /> : filteredProducts.length > 0 ? (
+              <ProductGrid products={filteredProducts} />
             ) : (
               <EmptyResultsState
                 searchQuery={activeSearch}
@@ -284,6 +235,7 @@ export const ShopPage: React.FC = () => {
                 onReset={clearAllFilters}
               />
             )}
+            {result.data && <PageLinks {...result.data} />}
           </main>
         </div>
       </div>
@@ -304,7 +256,7 @@ export const ShopPage: React.FC = () => {
         onPriceChange={handlePriceChange}
         onClearAll={clearAllFilters}
         activeFilterCount={activeFilterCount}
-        totalFilteredCount={filteredProducts.length}
+        totalFilteredCount={total}
       />
     </div>
   );

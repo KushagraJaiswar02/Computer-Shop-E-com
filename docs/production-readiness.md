@@ -9,7 +9,7 @@ This repository currently builds a client-side storefront prototype. The applica
 | Catalog and inventory | Initial catalog plus edits in browser `localStorage` | Catalog/inventory API with authoritative price and stock checks |
 | Homepage promotions | Admin editor writes configuration and uploaded image data to the current browser's `localStorage` | Authenticated admin API, shared database, object storage/CDN, image validation, and audit history |
 | Admin access | `/admin` routes are public client routes; the prototype badge explains local storage only | Server-enforced role authorization on every admin operation |
-| Customer accounts | Demo login accepts any submitted values and navigates to the account screen | Identity provider, secure session handling, account recovery, and server-side authorization |
+| Customer accounts | Storefront login uses the Express API, a server-managed session and CSRF tokens | Account recovery and profile editing |
 | Cart and wishlist | Browser-local state; cart rows retain copied product/prices | Server or guest-session persistence; revalidate price, variant and stock at checkout |
 | Checkout and payment | Form writes a local demo order preview; no order is submitted and no payment is collected | Order API, tax/shipping rules, idempotency, payment provider hosted/tokenized flow, webhook verification, fraud/error handling |
 | Shipping and returns | Store-specific terms are not configured | Retailer-approved policies, rates, regions, delivery estimates and return process |

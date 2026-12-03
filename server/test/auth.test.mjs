@@ -3,6 +3,9 @@ import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
+import { Collection } from 'mongodb';
+import { SessionStore } from '../dist/config/session.js';
+import { networkKey, createRateLimiter } from '../dist/auth/rateLimit.js';
 import argon2 from 'argon2';
 import { createApp } from '../dist/app.js';
 import { User } from '../dist/models/User.js';
@@ -37,6 +40,7 @@ test('authentication HTTP contracts', liveOptions, async t => {
     async function bootstrap() {
       const res = await request('csrf', 'POST', {}, { 'X-CSRF-Bootstrap': '1' });
       assert.equal(res.status, 200);
+      assert.equal(res.headers.get('access-control-allow-origin'), null);
       assert.match(jar.csrf, /^[a-f0-9]{64}$/);
       assert.match(jar.cookie, /^__Host-compshop\.sid=/);
     }
@@ -189,6 +193,114 @@ test('authentication HTTP contracts', liveOptions, async t => {
       assert.equal((await browser.request('register','POST',{ ...registration, password: 'short' })).status, 400);
     }
     assert.equal((await browser.request('register','POST',registration)).status, 429);
+  });
+
+  await t.test('failed session write detaches login and a later healthy store can log in', async t => {
+    const b = client();
+    const account = { ...registration, email: 'failed-save@example.test' };
+    await b.bootstrap();
+    await b.request('register','POST',account);
+    const original = SessionStore.prototype.set;
+    const fail = t.mock.method(SessionStore.prototype, 'set', function (id, data, done) {
+      if (data.identity) { fail.mock.restore(); return done(new Error('Injected write failure')); }
+      return original.call(this, id, data, done);
+    });
+    const input = { email: account.email, password };
+    const failed = await b.request('login','POST',input);
+    assert.equal(failed.status, 500);
+    assert.match(failed.headers.get('set-cookie'), /^__Host-compshop\.sid=;/);
+    assert.equal((await b.request('me')).status, 401);
+    await b.bootstrap();
+    assert.equal((await b.request('login','POST',input)).status, 200);
+  });
+
+  await t.test('failed regeneration cannot send an authenticated session cookie', async t => {
+    const browser = client();
+    await browser.bootstrap();
+    const fault = t.mock.method(SessionStore.prototype, 'destroy', function (id, done) {
+      fault.mock.restore();
+      done(new Error('Injected session regeneration failure'));
+    });
+    const response = await browser.request('login', 'POST', { email: 'failed-save@example.test', password });
+    assert.equal(response.status, 500);
+    assert.match(response.headers.get('set-cookie'), /^__Host-compshop\.sid=;/);
+    assert.equal((await browser.request('me')).status, 401);
+  });
+
+  for (const mutation of ['password change', 'deactivation']) {
+    await t.test('login during ' + mutation + ' cannot issue a stale cookie', async t => {
+      const b = client();
+      const account = { ...registration, email: mutation.replace(' ', '-') + '@example.test' };
+      await b.bootstrap();
+      const { data } = await b.request('register','POST',account);
+      const ready = Promise.withResolvers(), release = Promise.withResolvers();
+      const original = argon2.verify;
+      t.mock.method(argon2, 'verify', async (...args) => {
+        const ok = await original(...args);
+        ready.resolve();
+        await release.promise;
+        return ok;
+      });
+      const pending = b.request('login','POST',{ email: account.email, password });
+      await ready.promise;
+      try {
+        const delta = mutation === 'deactivation' ? { isActive: false } :
+          { passwordHash: await argon2.hash(randomBytes(24), { parallelism: 1 }) };
+        await User.updateOne({ _id: data.user.id }, { $set: delta });
+      } finally { release.resolve(); }
+      assert.equal((await pending).status, 401);
+      assert.equal((await b.request('me')).status, 401);
+    });
+  }
+
+  await t.test('a committed password change survives failed cleanup and retries it', async t => {
+    const b = client(), account = { ...registration, email: 'cleanup@example.test' };
+    await b.bootstrap();
+    const { data } = await b.request('register','POST',account);
+    await b.request('login','POST',{ email: account.email, password });
+    const other = (await signIn({ email: account.email, password })).browser;
+    const original = Collection.prototype.deleteMany;
+    let attempts = 0;
+    t.mock.method(Collection.prototype, 'deleteMany', function (...args) {
+      if (this.collectionName === 'sessions' && ++attempts === 1) return Promise.reject(new Error('Injected cleanup failure'));
+      return original.apply(this, args);
+    });
+    const result = await b.request('change-password','PATCH',{ currentPassword: password, newPassword: randomBytes(32).toString('hex') });
+    assert.equal(result.status, 204);
+    assert.match(result.headers.get('set-cookie'), /^__Host-compshop\.sid=;/);
+    assert.equal((await other.request('me')).status, 401);
+    for (let i = 0; i < 40 && attempts < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert(attempts >= 2);
+    assert.equal(await sessions.countDocuments({ 'session.identity.userId': data.user.id }), 0);
+  });
+
+  await t.test('concurrent hashing above process capacity receives 503 without queuing', async t => {
+    const first = client(), second = client(), third = client();
+    await Promise.all([first,second,third].map(b => b.bootstrap()));
+    const started = Promise.withResolvers(), release = Promise.withResolvers();
+    const original = argon2.verify;
+    let active = 0;
+    t.mock.method(argon2, 'verify', async (...args) => {
+      if (++active === 2) started.resolve();
+      await release.promise;
+      return original(...args);
+    });
+    const attempt = b => b.request('login','POST',{ email: 'capacity@example.test', password });
+    const pending = Promise.all([attempt(first), attempt(second)]);
+    await started.promise;
+    try { assert.equal((await attempt(third)).status, 503); } finally { release.resolve(); }
+    assert((await pending).every(r => r.status === 401));
+  });
+
+  await t.test('IPv6 network quotas are shared atomically by concurrent requests', async () => {
+    assert.equal(networkKey('::ffff:192.0.2.1'), networkKey('192.0.2.1'));
+    const addresses = ['2001:db8:abcd:1::123', '2001:0db8:abcd:0001:0:0:0:2'];
+    assert.equal(networkKey(addresses[0]), networkKey(addresses[1]));
+    const limit = await createRateLimiter(connection.db, env.SESSION_SECRET);
+    const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) =>
+      limit({ set() {} }, 'test-network', networkKey(addresses[i % 2]), 3, 3600)));
+    assert.equal(results.filter(r => r.status === 'fulfilled').length, 3);
+    assert(results.filter(r => r.status === 'rejected').every(r => r.reason.status === 429));
   });
 
   await t.test('login quota applies across fresh sessions and reports a retry interval', async () => {

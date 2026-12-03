@@ -21,13 +21,13 @@ export function useServiceQuery<T>(load: () => Promise<T>, scope: string, enable
 }
 export function useBuyAgain() {
   const store = useStore();
-  return (order: AccountOrder) => {
+  return async (order: AccountOrder) => {
     let added = 0, skipped = 0;
-    order.items.forEach(item => {
+    for (const item of order.items) {
       const product = store.products.find(product => product.id === item.productId);
-      if (!product || product.stockStatus === 'out_of_stock' || product.stock <= 0) { skipped++; return; }
-      store.addToCart(product, Math.min(item.quantity, product.stock)); added++;
-    });
+      if (!product || product.stockStatus === 'out_of_stock' || product.stock <= 0) { skipped++; continue; }
+      if (await store.addToCart(product, Math.min(item.quantity, product.stock, 99))) added++; else skipped++;
+    }
     return added ? `Added ${added} available item${added === 1 ? '' : 's'} at current catalog prices.${skipped ? ` ${skipped} unavailable item${skipped === 1 ? '' : 's'} skipped.` : ''}` : 'These items are currently unavailable in the catalog.';
   };
 }

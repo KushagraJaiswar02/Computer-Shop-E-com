@@ -10,8 +10,12 @@ import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
 import { TechnicalBackground } from '../home/TechnicalBackground';
 
 
+import { PublicCatalogueProvider, CatalogueContext } from '../../context/StoreContext';
+import { CatalogStatus } from '../../features/catalog/useCatalog';
+
 const MobileStoreShell = lazy(() => import('./MobileStoreShell').then(module => ({ default: module.MobileStoreShell })));
-export const ResponsiveStoreLayout: React.FC = () => {
+export const ResponsiveStoreLayout = () => <PublicCatalogueProvider><StoreShell /></PublicCatalogueProvider>;
+const StoreShell: React.FC = () => {
   const isMobile = useMediaQuery('(max-width: 767px)');
   const isHomepage = useLocation().pathname === '/';
   useKeyboardShortcuts();
@@ -22,5 +26,9 @@ export const ResponsiveStoreLayout: React.FC = () => {
 const MobilePages = lazy(() => import('../../mobile/MobilePages'));
 export const ResponsivePage: React.FC<{ screen: string; desktop: React.ReactNode }> = ({screen, desktop}) => {
   const isMobile = useMediaQuery('(max-width: 767px)');
+  const catalogue = React.useContext(CatalogueContext);
+  if (['home','shop','search','categories','category','brand','brands','wishlist','compare'].includes(screen) && (catalogue.loading || catalogue.error)) {
+    return <CatalogStatus {...catalogue} />;
+  }
   return isMobile ? <Suspense fallback={<div className="m-page"><div className="m-skeleton"/></div>}><MobilePages screen={screen}/></Suspense> : <>{desktop}</>;
 };

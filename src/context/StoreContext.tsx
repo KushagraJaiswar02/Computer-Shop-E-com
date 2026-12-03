@@ -1,10 +1,11 @@
+import { useCart } from '../features/cart/useCart';
 import { authorize, audit } from '../services/admin/mockAdmin';
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import {
   Product,
   Category,
   Brand,
-  CartItem,
+
   HomepageConfig,
   Order,
   HardwareEnquiry,
@@ -21,6 +22,30 @@ import { adminConfig } from '../config/admin';
 import { makeDemoCatalog } from '../demo/catalog';
 import { createDemoEnquiries, createDemoOrders } from '../demo/activity';
 
+import { categories as loadCategories, publicIndex } from '../services/catalog';
+import { useCatalogRequest } from '../features/catalog/useCatalog';
+
+async function loadPublicCatalogue() {
+  const [products, categories] = await Promise.all([publicIndex(), loadCategories()]);
+  const brands = new Map<string, Brand>();
+  for (const p of products) {
+    if (!brands.has(p.brandId)) brands.set(p.brandId, {
+      id: p.brandId, slug: p.brandId, name: p.brandName, description: '', seriesList: [],
+    });
+  }
+  return { products, categories, brands: [...brands.values()] };
+}
+
+export const CatalogueContext = createContext({ loading: true, error: undefined as string | undefined, retry: () => {} });
+export function PublicCatalogueProvider({ children }: { children: ReactNode }) {
+  const store = useBaseStore();
+  const result = useCatalogRequest('catalogue', loadPublicCatalogue);
+  const catalogue = result.data ?? { products: [], categories: [], brands: [] };
+  return <CatalogueContext.Provider value={result}><StoreContext.Provider value={{...store, ...catalogue}}>
+    {children}
+  </StoreContext.Provider></CatalogueContext.Provider>;
+}
+
 interface StoreContextType {
   // Theme
   theme: 'light' | 'dark';
@@ -35,13 +60,6 @@ interface StoreContextType {
   deleteProduct: (id: string) => void;
 
   // Cart
-  cart: CartItem[];
-  addToCart: (product: Product, quantity?: number, selectedVariantId?: string) => void;
-  updateCartQuantity: (productId: string, quantity: number) => void;
-  removeFromCart: (productId: string) => void;
-  clearCart: () => void;
-  cartSubtotal: number;
-  cartCount: number;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
 
@@ -83,7 +101,6 @@ const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
 const LOCAL_STORAGE_KEYS = {
   THEME: 'compshop_theme',
-  CART: 'compshop_cart',
   WISHLIST: 'compshop_wishlist',
   COMPARE: 'compshop_compare',
   HOMEPAGE: 'compshop_homepage_config_v3',
@@ -295,70 +312,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const brands = demoCatalog?.brands || INITIAL_BRANDS;
 
   // Cart
-  const [cart, setCart] = useState<CartItem[]>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_KEYS.CART);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error('Failed to parse cart', e);
-      }
-    }
-    return [];
-  });
-
   const [isCartOpen, setIsCartOpen] = useState(false);
-
-  useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_KEYS.CART, JSON.stringify(cart));
-  }, [cart]);
-
-  const addToCart = (product: Product, quantity = 1, selectedVariantId?: string) => {
-    setCart(prev => {
-      const existingIndex = prev.findIndex(
-        item => item.product.id === product.id && item.selectedVariantId === selectedVariantId
-      );
-      if (existingIndex > -1) {
-        const next = [...prev];
-        next[existingIndex] = {
-          ...next[existingIndex],
-          quantity: next[existingIndex].quantity + quantity,
-        };
-        return next;
-      }
-      return [
-        ...prev,
-        {
-          product,
-          quantity,
-          selectedVariantId,
-          unitPrice: product.price,
-        },
-      ];
-    });
-    setIsCartOpen(true);
-  };
-
-  const updateCartQuantity = (productId: string, quantity: number) => {
-    if (quantity <= 0) {
-      removeFromCart(productId);
-      return;
-    }
-    setCart(prev =>
-      prev.map(item => (item.product.id === productId ? { ...item, quantity } : item))
-    );
-  };
-
-  const removeFromCart = (productId: string) => {
-    setCart(prev => prev.filter(item => item.product.id !== productId));
-  };
-
-  const clearCart = () => {
-    setCart([]);
-  };
-
-  const cartSubtotal = cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-  const cartCount = cart.reduce((count, item) => count + item.quantity, 0);
 
   // Wishlist - defaults to empty as required
   const [wishlist, setWishlist] = useState<string[]>(() => {
@@ -556,13 +510,6 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         addProduct,
         updateProduct,
         deleteProduct,
-        cart,
-        addToCart,
-        updateCartQuantity,
-        removeFromCart,
-        clearCart,
-        cartSubtotal,
-        cartCount,
         isCartOpen,
         setIsCartOpen,
         wishlist,
@@ -593,10 +540,12 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   );
 };
 
-export const useStore = () => {
+export const useBaseStore = () => {
   const context = useContext(StoreContext);
   if (!context) {
     throw new Error('useStore must be used within a StoreProvider');
   }
   return context;
 };
+
+export const useStore = () => ({ ...useBaseStore(), ...useCart() });

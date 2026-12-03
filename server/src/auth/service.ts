@@ -18,8 +18,19 @@ function publicUser(user: Account) {
 }
 export type PublicUser = ReturnType<typeof publicUser>;
 
+let activeHashes = 0;
+async function withHashCapacity<T>(operation: () => Promise<T>): Promise<T> {
+  if (activeHashes >= 2) throw new ApiError(503, 'Password service busy');
+  activeHashes++;
+  try { return await operation(); } finally { activeHashes--; }
+}
+
+function verifyPassword(hash: string, password: string) {
+  return withHashCapacity(() => argon2.verify(hash, password));
+}
+
 function hashPassword(value: string) {
-  return argon2.hash(value, { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 1 });
+  return withHashCapacity(() => argon2.hash(value, { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 1 }));
 }
 const dummyHash = await hashPassword(randomBytes(32).toString('hex'));
 
@@ -44,14 +55,14 @@ export async function registerCustomer(input: z.infer<typeof registration>) {
 
 export async function verifyLogin(email: string, password: string, secret: string) {
   const account = await User.findOne({ email }).select('+passwordHash');
-  const valid = await argon2.verify(account?.passwordHash ?? dummyHash, password);
+  const valid = await verifyPassword(account?.passwordHash ?? dummyHash, password);
   if (!valid || !account?.isActive) throw new ApiError(401, 'Invalid email or password');
-  const user = publicUser(account);
-  return { user, identity: { userId: user.id, credentialTag: credentialTag(account, secret) } };
+  return { userId: account.id as string, credentialTag: credentialTag(account, secret) };
 }
 
 async function currentAccount(identity: Identity, secret: string) {
-  const account = await User.findOne({ _id: identity.userId, isActive: true }).select('+passwordHash');
+  const account = await User.findOne({ _id: identity.userId, isActive: true }).select('+passwordHash')
+    .readConcern('linearizable').maxTimeMS(5000);
   if (!account || credentialTag(account, secret) !== identity.credentialTag) return null;
   return account;
 }
@@ -64,7 +75,7 @@ export async function authenticatedUser(identity: Identity, secret: string) {
 export async function changePassword(identity: Identity, current: string, next: string, secret: string) {
   const account = await currentAccount(identity, secret);
   if (!account) throw new ApiError(401, 'Authentication required');
-  if (!await argon2.verify(account.passwordHash, current)) throw new ApiError(403, 'Current password is incorrect');
+  if (!await verifyPassword(account.passwordHash, current)) throw new ApiError(403, 'Current password is incorrect');
   const passwordHash = await hashPassword(next);
   const result = await User.updateOne(
     { _id: account._id, isActive: true, passwordHash: account.passwordHash },

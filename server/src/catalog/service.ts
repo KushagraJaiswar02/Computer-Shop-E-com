@@ -1,0 +1,196 @@
+import { randomUUID } from 'node:crypto';
+import { MongoServerError, type ClientSession, type Filter, type Sort } from 'mongodb';
+import type { Connection } from 'mongoose';
+import { ApiError } from '../auth/service.js';
+import { publicCategory, publicProduct, type AuditRow, type CategoryRow, type ProductRow } from './models.js';
+import { maxStock, type CategoryInput, type ProductInput, type Adjustment, type Listing } from './validation.js';
+
+const visible = { published: true, archived: false };
+const missing = () => new ApiError(404, 'Catalogue item not found');
+
+function discount(price: number, original: number | null) {
+  if (original === null) return 0;
+  if (original < price) throw new ApiError(400, 'Original price must cover the selling price');
+  return original ? Math.round((original - price) * 100 / original) : 0;
+}
+
+export class Catalog {
+  private readonly products;
+  private readonly categories;
+  private readonly audit;
+  constructor(private readonly connection: Connection) {
+    this.products = connection.db!.collection<ProductRow>('products');
+    this.categories = connection.db!.collection<CategoryRow>('categories');
+    this.audit = connection.db!.collection<AuditRow>('catalogAudit');
+  }
+
+  private async write<T>(operation: (session: ClientSession) => Promise<T>) {
+    try {
+      return await this.connection.getClient().withSession(session => session.withTransaction(() => operation(session), {
+        readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority', journal: true },
+      }));
+    } catch (error) {
+      if (error instanceof MongoServerError && error.code === 11000) throw new ApiError(409, 'Catalogue identifier already exists');
+      throw error;
+    }
+  }
+
+  private event(session: ClientSession, actorId: string, action: string, target: string, fields?: string[]) {
+    return this.audit.insertOne({ _id: randomUUID(), actorId, action, target, at: new Date(), fields }, { session });
+  }
+
+  async categoryTree(id?: string) {
+    const items = await this.categories.find(id ? { $or: [{ _id: id }, { parentId: id }] } : {}).sort({ order: 1, _id: 1 }).toArray();
+    const children = new Map<string, ReturnType<typeof publicCategory>[]>();
+    for (const c of items) {
+      if (c.parentId) {
+        const group = children.get(c.parentId) ?? [];
+        group.push(publicCategory(c));
+        children.set(c.parentId, group);
+      }
+    }
+    const roots = items.filter(c => id ? c._id === id : c.parentId === null);
+    if (id && !roots.length) throw missing();
+    return roots.map(c => ({ ...publicCategory(c), subcategories: children.get(c._id) ?? [] }));
+  }
+
+  // Touch each reference in the transaction to serialize assignment with category deletion.
+  private async reference(id: string, parentId: string | null, session: ClientSession) {
+    const result = await this.categories.updateOne({ _id: id, parentId }, { $inc: { revision: 1 } }, { session });
+    if (!result.matchedCount) throw new ApiError(400, 'Invalid category relationship');
+  }
+
+  async createCategory(actor: string, { slug, ...data }: CategoryInput) {
+    return this.write(async session => {
+      if (data.parentId) await this.reference(data.parentId, null, session);
+      const row = { _id: slug, ...data, revision: 0 };
+      await this.categories.insertOne(row, { session });
+      await this.event(session, actor, 'category.create', slug);
+      return publicCategory(row);
+    });
+  }
+
+  async editCategory(actor: string, id: string, patch: Partial<Omit<CategoryInput,'slug'|'parentId'>>) {
+    return this.write(async session => {
+      const row = await this.categories.findOneAndUpdate({ _id: id }, { $set: patch }, { session, returnDocument: 'after' });
+      if (!row) throw missing();
+      await this.event(session, actor, 'category.edit', id, Object.keys(patch));
+      return publicCategory(row);
+    });
+  }
+
+  async deleteCategory(actor: string, id: string) {
+    return this.write(async session => {
+      const used = await this.products.findOne({ $or: [{ categoryId: id }, { subcategoryId: id }] }, { session, projection: { _id: 1 } });
+      if (used || await this.categories.findOne({ parentId: id }, { session, projection: { _id: 1 } }))
+        throw new ApiError(409, 'Category is still referenced');
+      if (!(await this.categories.deleteOne({ _id: id }, { session })).deletedCount) throw missing();
+      await this.event(session, actor, 'category.delete', id);
+    });
+  }
+
+  private async serialize(rows: ProductRow[], admin: boolean) {
+    const ids = new Set(rows.flatMap(p => p.subcategoryId ? [p.categoryId,p.subcategoryId] : [p.categoryId]));
+    const categories = await this.categories.find({ _id: { $in: [...ids] } }, { projection: { name: 1 } }).toArray();
+    const names = new Map(categories.map(c => [c._id,c.name]));
+    return rows.map(row => {
+      const product = publicProduct(row, names);
+      return admin ? { ...product, published: row.published, archived: row.archived, allowBackorder: row.allowBackorder } : product;
+    });
+  }
+
+  async product(id: string, admin = false) {
+    const row = await this.products.findOne({ _id: id, ...(admin ? {} : visible) });
+    if (!row) throw missing();
+    return (await this.serialize([row], admin))[0];
+  }
+
+  async list(query: Listing, admin = false) {
+    const filter: Filter<ProductRow> = admin ? {} : { ...visible };
+    if (query.category) filter.categoryId = query.category;
+    if (query.subcategory) filter.subcategoryId = query.subcategory;
+    if (query.brand) filter.brandId = { $in: query.brand };
+    const conditions: Filter<ProductRow>[] = [];
+    if (query.inStock) conditions.push({ $or: [{ stock: { $gt: 0 } }, { allowBackorder: true }] });
+    if (query.deal) filter.discountPercent = { $gt: 0 };
+    if (query.minPrice !== undefined || query.maxPrice !== undefined) {
+      filter.priceMinor = { ...(query.minPrice !== undefined && { $gte: query.minPrice }),
+        ...(query.maxPrice !== undefined && { $lte: query.maxPrice }) };
+    }
+    if (query.q) {
+      const expression = new RegExp(query.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const categoryIds = await this.categories.distinct('_id', { name: expression }, { maxTimeMS: 2000 });
+      conditions.push({ $or: [{ name: expression }, { sku: expression }, { brandName: expression }, { shortDescription: expression },
+        { series: expression }, { 'attributes.name': expression }, { 'attributes.value': expression },
+        { categoryId: { $in: categoryIds } }, { subcategoryId: { $in: categoryIds } }] });
+    }
+    if (conditions.length) filter.$and = conditions;
+    const sorts: Record<Listing['sort'], Sort> = { featured: { isFeatured: -1 }, newest: { createdAt: -1 },
+      'price-asc': { priceMinor: 1 }, 'price-desc': { priceMinor: -1 }, discount: { discountPercent: -1 } };
+    const [rows, total] = await Promise.all([
+      this.products.find(filter, { maxTimeMS: 3000 }).sort({ ...sorts[query.sort] as Record<string,1|-1>, _id: 1 })
+        .skip((query.page - 1) * query.limit).limit(query.limit).toArray(),
+      this.products.countDocuments(filter, { maxTimeMS: 3000 }),
+    ]);
+    return { products: await this.serialize(rows, admin), total, page: query.page, limit: query.limit };
+  }
+
+  async createProduct(actor: string, { slug, ...data }: ProductInput) {
+    await this.write(async session => {
+      await this.reference(data.categoryId, null, session);
+      if (data.subcategoryId) await this.reference(data.subcategoryId, data.categoryId, session);
+      const now = new Date();
+      await this.products.insertOne({ ...data, _id: slug, stock: 0, reserved: 0, published: false, archived: false,
+        discountPercent: discount(data.priceMinor, data.originalPriceMinor), createdAt: now, updatedAt: now }, { session });
+      await this.event(session, actor, 'product.create', slug);
+    });
+  }
+
+  async editProduct(actor: string, id: string, patch: Partial<Omit<ProductInput,'slug'>>) {
+    await this.write(async session => {
+      const row = await this.products.findOne({ _id: id, archived: false }, { session });
+      if (!row) throw missing();
+      const next = { ...row, ...patch };
+      if (next.categoryId !== row.categoryId || next.subcategoryId !== row.subcategoryId) {
+        await this.reference(next.categoryId, null, session);
+        if (next.subcategoryId) await this.reference(next.subcategoryId, next.categoryId, session);
+      }
+      await this.products.updateOne({ _id: id }, { $set: { ...patch, updatedAt: new Date(),
+        discountPercent: discount(next.priceMinor, next.originalPriceMinor) } }, { session });
+      await this.event(session, actor, 'product.edit', id, Object.keys(patch));
+    });
+  }
+
+  async setPublication(actor: string, id: string, published: boolean, archive = false) {
+    await this.write(async session => {
+      const result = await this.products.updateOne({ _id: id, archived: false },
+        { $set: { published, archived: archive, updatedAt: new Date() } }, { session });
+      if (!result.matchedCount) throw missing();
+      await this.event(session, actor, archive ? 'product.archive' : published ? 'product.publish' : 'product.unpublish', id);
+    });
+  }
+
+  async adjustStock(actor: string, id: string, adjustment: Adjustment) {
+    return this.write(async session => {
+      const { delta, adjustmentId, reason } = adjustment;
+      const key = 'stock:' + adjustmentId;
+      const prior = await this.audit.findOne({ _id: key }, { session });
+      if (prior) {
+        if (prior.target !== id || prior.actorId !== actor || prior.delta !== delta || prior.reason !== reason)
+          throw new ApiError(409, 'Adjustment identifier already used');
+        return { stock: prior.stock!, adjustmentId };
+      }
+      const row = await this.products.findOneAndUpdate({ _id: id, archived: false,
+        stock: { $gte: Math.max(0, -delta) },
+        $expr: { $lte: [{ $add: ['$stock', { $ifNull: ['$reserved', 0] }, delta] }, maxStock] } },
+      { $inc: { stock: delta }, $set: { updatedAt: new Date() } }, { session, returnDocument: 'after' });
+      if (!row) {
+        if (!await this.products.findOne({ _id: id, archived: false }, { session, projection: { _id: 1 } })) throw missing();
+        throw new ApiError(409, 'Stock adjustment exceeds available range');
+      }
+      await this.audit.insertOne({ _id: key, actorId: actor, action: 'stock.adjust', target: id,
+        at: new Date(), delta, reason, stock: row.stock }, { session });
+      return { stock: row.stock, adjustmentId };
+    });
+  }
+}

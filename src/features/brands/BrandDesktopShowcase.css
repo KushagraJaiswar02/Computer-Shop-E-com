@@ -67,7 +67,7 @@
 .brand-showcase-pill-link:focus-visible { background: rgb(var(--color-shadow) / 0.9); border-color: rgb(var(--color-highlight) / 0.45); color: rgb(var(--color-media-surface)); }
 .brand-showcase-pills svg { width: 12px; height: 12px; flex-shrink: 0; }
 .brand-showcase-action { margin-top: 22px; animation-delay: 160ms; }
-.brand-showcase-browse { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 18px; border-radius:var(--radius-lg); color: rgb(var(--color-text)); background: var(--showcase-highlight); font-size: 14px; font-weight: 700; transition: transform 150ms ease, filter 150ms ease; }
+.brand-showcase-browse { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 18px; border-radius:var(--radius-lg); color: rgb(var(--color-media-text)); background: var(--showcase-highlight); font-size: 14px; font-weight: 700; transition: transform 150ms ease, filter 150ms ease; }
 .brand-showcase-browse:hover { filter: brightness(1.08); transform: translateY(-1px); }
 .brand-showcase-browse svg { width: 16px; height: 16px; transition: transform 200ms var(--showcase-ease); }
 .brand-showcase-browse:hover svg { transform: translateX(3px); }
@@ -94,7 +94,7 @@
 .brand-showcase-card-visual { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
 .brand-showcase-card::before,
 .brand-showcase-card::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity 300ms var(--showcase-ease); will-change: opacity; }
-.brand-showcase-card::before { box-shadow:var(--shadow-focus); }
+.brand-showcase-card::before { box-shadow: 0 0 0 2px var(--showcase-highlight); }
 .brand-showcase-card::after { box-shadow:var(--shadow-elevated); }
 .brand-showcase-card[aria-current="true"]::before,
 .brand-showcase-card:hover::after { opacity: 1; }
@@ -235,8 +235,8 @@
   height: 32px;
   padding: 0 12px;
   border-radius:var(--radius-md);
-  background: var(--showcase-highlight, rgb(var(--color-focus-ring)));
-  color: rgb(var(--color-text));
+  background: var(--showcase-highlight);
+  color: rgb(var(--color-media-text));
   font-size: 12px;
   font-weight: 700;
   transition: filter 150ms ease, transform 150ms ease, background-color 150ms ease;
@@ -287,12 +287,10 @@
 .brand-showcase{color:rgb(var(--color-inverse-text))}
 .brand-showcase :is(.brand-showcase-eyebrow,.brand-showcase-description,.brand-showcase-card-caption>span){color:rgb(var(--color-inverse-muted))}
 .brand-showcase :is(.brand-showcase-pill-link,.brand-showcase-coming-soon){color:rgb(var(--color-inverse-text));background:rgb(var(--color-inverse)/.85)}
-.brand-showcase-browse{color:rgb(var(--color-on-primary));background:rgb(var(--color-primary))}
 .brand-showcase .brand-showcase-rail-label{color:rgb(var(--color-text-muted))}
 .brand-showcase .brand-product-price-current{color:rgb(var(--color-inverse-text))}
 .brand-showcase .brand-product-price-original{color:rgb(var(--color-inverse-text))}
 
 .brand-showcase-pills,.brand-product-title{color:rgb(var(--color-inverse-text))}
-.brand-product-cart-btn{background:rgb(var(--color-primary));color:rgb(var(--color-on-primary))}
 .brand-product-cart-btn.added{color:rgb(var(--color-media-text))}
 .brand-showcase-pills>span{color:rgb(var(--color-inverse-text))}

@@ -1,3 +1,4 @@
+import { CatalogStatus, useProduct } from '../features/catalog/useCatalog';
 import React, { useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
@@ -23,7 +24,8 @@ export const ProductDetailPage: React.FC = () => {
     toggleCompare,
   } = useStore();
 
-  const product = products.find((p) => p.slug === slug);
+  const result = useProduct(slug);
+  const product = result.data;
   const brand = brands.find(item => item.id === product?.brandId);
   const [quantity, setQuantity] = useState(1);
   const [isEnquiryModalOpen, setIsEnquiryModalOpen] = useState(false);
@@ -35,6 +37,7 @@ export const ProductDetailPage: React.FC = () => {
     window.scrollTo(0, 0);
   }, [product?.id]);
 
+  if (result.loading || result.error) return <CatalogStatus {...result} />;
   if (!product) {
     return (
       <div className="min-h-[50vh] flex flex-col items-center justify-center p-6 text-center">

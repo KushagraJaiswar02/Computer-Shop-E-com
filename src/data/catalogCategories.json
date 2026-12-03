@@ -1,0 +1,240 @@
+[
+  {
+    "id": "laptops",
+    "name": "Laptops & Portables",
+    "slug": "laptops",
+    "description": "Gaming laptops, creator workstations, and lightweight business notebooks.",
+    "iconName": "Laptop",
+    "image": "https://images.unsplash.com/photo-1603302576837-37561b2e2302?auto=format&fit=crop&w=800&q=80",
+    "subcategories": [
+      {
+        "id": "gaming-laptops",
+        "name": "Gaming Laptops",
+        "slug": "gaming-laptops"
+      },
+      {
+        "id": "creator-laptops",
+        "name": "Creator & Studio Laptops",
+        "slug": "creator-laptops"
+      },
+      {
+        "id": "ultrabooks",
+        "name": "Thin & Light Notebooks",
+        "slug": "ultrabooks"
+      }
+    ],
+    "featuredTechSpecs": [
+      "GPU Model",
+      "CPU Model",
+      "Display Refresh Rate",
+      "RAM Capacity"
+    ]
+  },
+  {
+    "id": "graphics-cards",
+    "name": "Graphics Cards (GPUs)",
+    "slug": "graphics-cards",
+    "description": "GeForce RTX 40-Series and Radeon RX 7000-Series graphics cards for 1440p and 4K gaming.",
+    "iconName": "Cpu",
+    "image": "https://images.unsplash.com/photo-1587202372775-e229f172b9d7?auto=format&fit=crop&w=800&q=80",
+    "subcategories": [
+      {
+        "id": "nvidia-geforce",
+        "name": "NVIDIA GeForce RTX",
+        "slug": "nvidia-geforce"
+      },
+      {
+        "id": "amd-radeon",
+        "name": "AMD Radeon RX",
+        "slug": "amd-radeon"
+      },
+      {
+        "id": "workstation-gpus",
+        "name": "Workstation & Professional GPUs",
+        "slug": "workstation-gpus"
+      }
+    ],
+    "featuredTechSpecs": [
+      "VRAM Capacity",
+      "Interface",
+      "Boost Clock",
+      "Power Connector"
+    ]
+  },
+  {
+    "id": "processors",
+    "name": "Processors (CPUs)",
+    "slug": "processors",
+    "description": "Intel Core 14th Gen and AMD Ryzen 7000 / 9000 Zen series desktop processors.",
+    "iconName": "Cpu",
+    "image": "https://images.unsplash.com/photo-1555680202-c86f0e12f086?auto=format&fit=crop&w=800&q=80",
+    "subcategories": [
+      {
+        "id": "intel-desktop",
+        "name": "Intel Core Desktop",
+        "slug": "intel-desktop"
+      },
+      {
+        "id": "amd-ryzen",
+        "name": "AMD Ryzen Desktop",
+        "slug": "amd-ryzen"
+      }
+    ],
+    "featuredTechSpecs": [
+      "Socket Type",
+      "Cores / Threads",
+      "Boost Frequency",
+      "TDP"
+    ]
+  },
+  {
+    "id": "memory-ram",
+    "name": "Memory (RAM)",
+    "slug": "memory-ram",
+    "description": "High-speed DDR5 and DDR4 desktop memory kits and laptop SO-DIMMs.",
+    "iconName": "HardDrive",
+    "image": "https://images.unsplash.com/photo-1562976540-1502c2145186?auto=format&fit=crop&w=800&q=80",
+    "subcategories": [
+      {
+        "id": "ddr5-desktop",
+        "name": "Desktop DDR5",
+        "slug": "ddr5-desktop"
+      },
+      {
+        "id": "ddr4-desktop",
+        "name": "Desktop DDR4",
+        "slug": "ddr4-desktop"
+      },
+      {
+        "id": "laptop-ram",
+        "name": "Laptop SO-DIMM",
+        "slug": "laptop-ram"
+      }
+    ],
+    "featuredTechSpecs": [
+      "DDR Generation",
+      "Capacity",
+      "Memory Speed",
+      "CAS Latency"
+    ]
+  },
+  {
+    "id": "storage-ssd",
+    "name": "Storage & SSDs",
+    "slug": "storage-ssd",
+    "description": "Fast PCIe Gen4 & Gen5 NVMe M.2 solid state drives and SATA SSDs.",
+    "iconName": "Database",
+    "image": "https://images.unsplash.com/photo-1597872200969-2b65d56bd16b?auto=format&fit=crop&w=800&q=80",
+    "subcategories": [
+      {
+        "id": "nvme-m2",
+        "name": "PCIe NVMe M.2 SSDs",
+        "slug": "nvme-m2"
+      },
+      {
+        "id": "sata-ssd",
+        "name": "2.5\" SATA SSDs",
+        "slug": "sata-ssd"
+      },
+      {
+        "id": "external-ssd",
+        "name": "Portable External SSDs",
+        "slug": "external-ssd"
+      }
+    ],
+    "featuredTechSpecs": [
+      "Form Factor",
+      "Interface",
+      "Sequential Read",
+      "Sequential Write"
+    ]
+  },
+  {
+    "id": "motherboards",
+    "name": "Motherboards",
+    "slug": "motherboards",
+    "description": "Socket AM5 and LGA1700 motherboards with PCIe 5.0, Wi-Fi 6E/7, and robust power delivery.",
+    "iconName": "Server",
+    "image": "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=800&q=80",
+    "subcategories": [
+      {
+        "id": "intel-boards",
+        "name": "Intel LGA1700 Motherboards",
+        "slug": "intel-boards"
+      },
+      {
+        "id": "amd-boards",
+        "name": "AMD AM5 Motherboards",
+        "slug": "amd-boards"
+      }
+    ],
+    "featuredTechSpecs": [
+      "Chipset",
+      "Socket",
+      "Form Factor",
+      "Memory Slots"
+    ]
+  },
+  {
+    "id": "monitors",
+    "name": "Monitors & Displays",
+    "slug": "monitors",
+    "description": "High-refresh OLED, Fast-IPS, and curved gaming monitors for work and play.",
+    "iconName": "Monitor",
+    "image": "https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?auto=format&fit=crop&w=800&q=80",
+    "subcategories": [
+      {
+        "id": "gaming-monitors",
+        "name": "High-Refresh Gaming Monitors",
+        "slug": "gaming-monitors"
+      },
+      {
+        "id": "ultrawide-monitors",
+        "name": "Curved & Ultrawide",
+        "slug": "ultrawide-monitors"
+      },
+      {
+        "id": "creator-monitors",
+        "name": "Color-Accurate Displays",
+        "slug": "creator-monitors"
+      }
+    ],
+    "featuredTechSpecs": [
+      "Screen Size",
+      "Resolution",
+      "Refresh Rate",
+      "Panel Type"
+    ]
+  },
+  {
+    "id": "peripherals",
+    "name": "Peripherals & Accessories",
+    "slug": "peripherals",
+    "description": "Mechanical keyboards, gaming mice, modular power supplies, and thermal interfaces.",
+    "iconName": "Keyboard",
+    "image": "https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?auto=format&fit=crop&w=800&q=80",
+    "subcategories": [
+      {
+        "id": "keyboards",
+        "name": "Mechanical Keyboards",
+        "slug": "keyboards"
+      },
+      {
+        "id": "mice",
+        "name": "Gaming Mice",
+        "slug": "mice"
+      },
+      {
+        "id": "power-supplies",
+        "name": "Power Supplies (PSU)",
+        "slug": "power-supplies"
+      }
+    ],
+    "featuredTechSpecs": [
+      "Switch Type",
+      "Connectivity",
+      "Wattage",
+      "Efficiency Rating"
+    ]
+  }
+]

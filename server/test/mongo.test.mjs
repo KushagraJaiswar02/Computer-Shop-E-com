@@ -7,12 +7,23 @@ import argon2 from 'argon2';
 import express from 'express';
 import session from 'express-session';
 import { liveDatabase, liveOptions } from './live-database.mjs';
+import { connectDatabase } from '../dist/config/database.js';
+import mongoose from 'mongoose';
 import { User } from '../dist/models/User.js';
 import { createApp } from '../dist/app.js';
 import { createSessionStore, sessionOptions } from '../dist/config/session.js';
 
 test('MongoDB and HTTP integration', liveOptions, async t => {
   const { env, connection } = await liveDatabase(t, { existingUsers: true });
+
+  await t.test('accounts, sessions and cleanup share primary reads and majority journaled writes', () => {
+    for (const collection of [connection.db.collection('users'), connection.db.collection('sessions')]) {
+      assert.equal(collection.readPreference.mode, 'primary');
+      assert.equal(collection.readConcern.level, 'majority');
+      assert.equal(collection.writeConcern.w, 'majority');
+      assert.equal(collection.writeConcern.journal, true);
+    }
+  });
 
   await t.test('unique index rejects equivalent emails and queries exclude password hashes', async () => {
     const passwordHash = await argon2.hash(randomBytes(32), { type: argon2.argon2id });
@@ -41,7 +52,7 @@ test('MongoDB and HTTP integration', liveOptions, async t => {
   });
 
   await t.test('health, credentialed CORS, security headers, body limits and 404s', async () => {
-    const app = await createApp(env, connection);
+    const app = await createApp({ ...env, NODE_ENV: 'development' }, connection);
     const http = app.listen(0, '127.0.0.1');
     await once(http, 'listening');
     try {
@@ -86,7 +97,12 @@ test('MongoDB and HTTP integration', liveOptions, async t => {
           res.json(req.session.visits);
         });
         app.get('/read', (req, res) => { res.json(req.session.visits ?? null); });
+        const release = Promise.withResolvers();
+        app.locals.release = release;
+        app.get('/slow', async (req, res) => { app.locals.started.resolve(); await release.promise; res.json(req.session.visits); });
+        app.locals.started = Promise.withResolvers();
         const http = app.listen(0, '127.0.0.1');
+        http.locals = app.locals;
         servers.push(http);
         await once(http, 'listening');
         const headers = { 'X-Forwarded-Proto': 'https' };
@@ -118,10 +134,26 @@ test('MongoDB and HTTP integration', liveOptions, async t => {
       const expired = await read();
       assert.equal(await expired.json(), null);
       assert.equal(expired.headers.get('set-cookie'), null);
+      await sessions.updateOne({ _id: original._id }, { $set: { expires: new Date(Date.now() + 60000) } });
+      const slow = fetch('http://127.0.0.1:' + servers[0].address().port + '/slow', { headers: { Cookie: cookie, 'X-Forwarded-Proto': 'https' } });
+      await servers[0].locals.started.promise;
+      await sessions.updateOne({ _id: original._id }, { $set: { expires: new Date(0) } });
+      servers[0].locals.release.resolve();
+      assert.equal(await (await slow).json(), 2);
+      assert.equal(await (await read()).json(), null);
+      for (const update of [{ $unset: { expires: '' } }, { $set: { expires: 'invalid' } }]) {
+        await sessions.updateOne({ _id: original._id }, update);
+        assert.equal(await (await read()).json(), null);
+      }
       assert(refreshed.expires instanceof Date);
       assert((await sessions.indexes()).some(index => index.key.expires === 1 && index.expireAfterSeconds === 0));
     } finally {
       await Promise.all(servers.map(http => promisify(http.close.bind(http))()));
     }
+  });
+  await t.test('incompatible imported accounts stop migration without exposing credentials', async () => {
+    await connection.db.collection('users').insertOne({ email: 'Legacy', passwordHash: 'unsupported' }, { bypassDocumentValidation: true });
+    await mongoose.disconnect();
+    await assert.rejects(connectDatabase(env.MONGODB_URI), { message: 'Existing users require migration before startup' });
   });
 });

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { useStore } from '../../context/StoreContext';
 import type { Product, Series } from '../../types';
 import { formatPrice } from '../../lib/utils';
@@ -49,22 +49,44 @@ export interface BrandDirectoryEntry extends BrandIdentity {
   topProducts: Product[];
 }
 
-const brandIdentities: BrandIdentity[] = [
-  { name: 'ASUS', slug: 'asus', tagline: 'Republic of Gamers', logo: asusLogo, hoverColor: 'rgb(var(--color-accent-text))', accentColor: 'rgb(var(--color-accent-text))', darkHoverColor: 'rgb(var(--color-accent-text))' },
-  { name: 'Lenovo', slug: 'lenovo', tagline: 'Legion & ThinkPad', logo: lenovoLogo, hoverColor: 'rgb(var(--color-accent-text))', accentColor: 'rgb(var(--color-accent-text))', darkHoverColor: 'rgb(var(--color-accent-text))' },
-  { name: 'MSI', slug: 'msi', tagline: 'MEG, MAG & SUPRIM', logo: msiLogo, hoverColor: 'rgb(var(--color-accent-text))', accentColor: 'rgb(var(--color-accent-text))', darkHoverColor: 'rgb(var(--color-accent-text))' },
-  { name: 'AMD', slug: 'amd', tagline: 'Ryzen & Radeon', logo: amdLogo, hoverColor: 'rgb(var(--color-accent-text))', accentColor: 'rgb(var(--color-accent-text))', darkHoverColor: 'rgb(var(--color-accent-text))' },
-  { name: 'Intel', slug: 'intel', tagline: 'Core & Core Ultra', logo: intelLogo, hoverColor: 'rgb(var(--color-accent-text))', accentColor: 'rgb(var(--color-accent-text))', darkHoverColor: 'rgb(var(--color-accent-text))' },
-  { name: 'Corsair', slug: 'corsair', tagline: 'Vengeance & Dominator', logo: corsairLogo, hoverColor: 'rgb(var(--color-accent-text))', accentColor: 'rgb(var(--color-accent-text))', darkHoverColor: 'rgb(var(--color-accent-text))' },
-  { name: 'Samsung', slug: 'samsung', tagline: '990 PRO NVMe', logo: samsungLogo, hoverColor: 'rgb(var(--color-accent-text))', accentColor: 'rgb(var(--color-accent-text))', darkHoverColor: 'rgb(var(--color-accent-text))' },
-  { name: 'Dell / Alienware', slug: 'dell', tagline: 'Alienware M-Series', logo: dellLogo, hoverColor: 'rgb(var(--color-accent-text))', accentColor: 'rgb(var(--color-accent-text))', darkHoverColor: 'rgb(var(--color-accent-text))' },
-];
+interface Manufacturer {
+  color: string;
+  highlight: string;
+  logo?: string;
+  tagline?: string;
+  heroSrc?: string;
+  cardSrc?: string;
+}
+
+const manufacturers: Record<string, Manufacturer> = {
+  asus: { color: '#000000', highlight: '#f8fafc', logo: asusLogo, tagline: 'Republic of Gamers' },
+  lenovo: { color: '#E2231A', highlight: '#ff6b63', logo: lenovoLogo, tagline: 'Legion & ThinkPad' },
+  msi: { color: '#FF0000', highlight: '#ff6666', logo: msiLogo, tagline: 'MEG, MAG & SUPRIM' },
+  amd: { color: '#ED1C24', highlight: '#ff6870', logo: amdLogo, tagline: 'Ryzen & Radeon' },
+  intel: { color: '#0071C5', highlight: '#60baff', logo: intelLogo, tagline: 'Core & Core Ultra' },
+  corsair: { color: '#231F20', highlight: '#f8fafc', logo: corsairLogo, tagline: 'Vengeance & Dominator' },
+  samsung: { color: '#1428A0', highlight: '#a5b4fc', logo: samsungLogo, tagline: '990 PRO NVMe' },
+  dell: { color: '#007DB8', highlight: '#64c8f3', logo: dellLogo, tagline: 'Alienware M-Series' },
+  'thermal-grizzly': { color: '#E54225', highlight: '#ff8c76' },
+  kingston: { color: '#C8102E', highlight: '#ff8398' },
+  logitech: { color: '#00B8FC', highlight: '#64d5ff' },
+  hp: { color: '#0096D6', highlight: '#69ccf6' },
+  acer: { color: '#83B81A', highlight: '#a9d95c' },
+};
+
+const neutral: Manufacturer = { color: '#475569', highlight: '#cbd5e1' };
+const manufacturerFor = (slug: string) => manufacturers[slug] ?? neutral;
+
+export const manufacturerStyle = (slug: string): CSSProperties => {
+  const { color, highlight } = manufacturerFor(slug);
+  return { '--maker-color': color, '--maker-highlight': highlight } as CSSProperties;
+};
 
 // Store content stays authoritative, including administrator edits and product counts.
 export const useBrandDirectory = (): BrandDirectoryEntry[] => {
   const { brands, products, categories } = useStore();
   return useMemo(() => brands.map(brand => {
-    const identity = brandIdentities.find(item => item.slug === brand.slug);
+    const identity = manufacturerFor(brand.slug);
     const brandProducts = products.filter(product => product.brandId === brand.id);
     const prices = brandProducts.map(product => product.price).filter(price => Number.isFinite(price) && price >= 0);
 
@@ -106,13 +128,13 @@ export const useBrandDirectory = (): BrandDirectoryEntry[] => {
       id: brand.id,
       name: brand.name,
       slug: brand.slug,
-      logo: identity?.logo || '',
-      hoverColor: identity?.hoverColor || 'rgb(var(--color-accent-text))',
-      accentColor: identity?.accentColor || 'rgb(var(--color-accent-text))',
-      tagline: identity?.tagline || '',
-      heroSrc: identity?.heroSrc,
-      cardSrc: identity?.cardSrc,
-      darkHoverColor: identity?.darkHoverColor || 'rgb(var(--color-accent-text))',
+      logo: identity.logo || '',
+      hoverColor: identity.color,
+      accentColor: identity.color,
+      tagline: identity.tagline || '',
+      heroSrc: identity.heroSrc,
+      cardSrc: identity.cardSrc,
+      darkHoverColor: identity.highlight,
       description: brand.description,
       series: brand.seriesList,
       seriesList,

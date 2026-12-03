@@ -1,109 +1,150 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { useStore } from '../../context/StoreContext';
+import { useLocation } from 'react-router-dom';
+import { useBaseStore } from '../../context/StoreContext';
 import { accountServices } from '../../services/account';
-import { AccountServices, AccountUser, LoginInput, PasswordInput, ProfileInput, RegisterInput } from '../../services/account/contracts';
+import type { AccountServices, AccountUser, LoginInput, PasswordInput, RegisterInput } from '../../services/account/contracts';
 import { errorMessage } from '../../services/account/validation';
+import { readDatabase, setRecordOwner } from '../../services/account/mockStorage';
+import { ApiError, NetworkError, resetCsrf } from '../../services/api';
 import { accountConfig } from '../../config/account';
-import { applyAccountBasket, mergeGuestIntoAccount } from './accountBasketBridge';
+import { applyAccountBasket } from './accountBasketBridge';
 
 interface AuthContextValue {
-  user: AccountUser | null;
-  initializing: boolean;
-  busy: boolean;
-  error: string;
-  basketError: string;
-  services: AccountServices;
-  login(input: LoginInput): Promise<void>;
-  register(input: RegisterInput): Promise<void>;
-  logout(): Promise<void>;
-  refresh(): void;
-  updateProfile(input: ProfileInput): Promise<void>;
-  changePassword(input: PasswordInput): Promise<void>;
+  user: AccountUser | null; initializing: boolean; busy: boolean; error: string; notice: string; basketError: string;
+  services: AccountServices; refresh(): void;
+  login(input: LoginInput): Promise<void>; register(input: RegisterInput): Promise<void>;
+  logout(): Promise<void>; changePassword(input: PasswordInput): Promise<void>;
 }
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode; services?: AccountServices }> = ({ children, services = accountServices }) => {
-  const store = useStore(), latest = useRef(store); latest.current = store;
+  const store = useBaseStore(), latest = useRef(store);
+  latest.current = store;
+  const location = useLocation();
+  const route = /^\/(account|admin)(\/|$)/.test(location.pathname) ? location.key : '';
+  const [checkedRoute, setCheckedRoute] = useState<string | null>(null);
   const [user, setUser] = useState<AccountUser | null>(null);
-  const [initializing, setInitializing] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [basketError, setBasketError] = useState('');
-  const [reload, setReload] = useState(0);
-  const lock = useRef(false), hydrating = useRef(true), token = useRef(crypto.randomUUID());
+  const [checking, setChecking] = useState(true), [busy, setBusy] = useState(false);
+  const [error, setError] = useState(''), [basketError, setBasketError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [revision, setRevision] = useState(0);
+  const sequence = useRef(0), locked = useRef(false), pendingRefresh = useRef(false);
+  const identity = useRef<AccountUser | null>(null), basketReady = useRef(false);
+  const channel = useRef<BroadcastChannel | null>(null);
   const knownOrders = useRef(new Set(store.orders.map(order => order.id)));
-  const refresh = useCallback(() => setReload(value => value + 1), []);
+  const refresh = useCallback(() => {
+    if (locked.current) { pendingRefresh.current = true; return; }
+    sequence.current++;
+    setChecking(true);
+    setRevision(n => n + 1);
+  }, []);
+  const clearIdentity = useCallback(() => {
+    if (identity.current) applyAccountBasket(latest.current, { wishlist: [] });
+    identity.current = null; setRecordOwner(null); setUser(null); basketReady.current = false;
+  }, []);
+  const accept = useCallback(async (next: AccountUser | null, ticket: number, mergeGuest = false) => {
+    if (ticket !== sequence.current) return;
+    if (!next) { if (identity.current) resetCsrf(); clearIdentity(); return; }
+    const changed = identity.current?.id !== next.id;
+    if (changed && !mergeGuest) resetCsrf();
+    if (identity.current && changed) clearIdentity();
+    identity.current = next; setRecordOwner(next); setUser(next);
+    if (!changed && basketReady.current) return;
+    basketReady.current = false;
+    try {
+      const basket = mergeGuest
+        ? await services.basket.mergeGuestIntoAccount({ wishlist: latest.current.wishlist }, crypto.randomUUID())
+        : await services.basket.get();
+      if (ticket !== sequence.current) return;
+      applyAccountBasket(latest.current, basket);
+      basketReady.current = true; setBasketError('');
+    } catch (failure) { if (ticket === sequence.current) setBasketError(errorMessage(failure)); }
+  }, [services, clearIdentity]);
 
   useEffect(() => {
-    let active = true;
-    hydrating.current = true; setInitializing(true); setError('');
+    // Drop legacy mock credentials on first visit, including for signed-out users.
+    try { if (localStorage.getItem(accountConfig.STORAGE_KEY)) readDatabase(); }
+    catch (failure) { setBasketError(errorMessage(failure)); }
+    const changed = () => { resetCsrf(); refresh(); };
+    const recheck = (event: Event) => {
+      setNotice((event as CustomEvent).detail === 'csrf'
+        ? 'Your session changed. Review the form and submit it again.'
+        : 'Your session has ended. Please sign in again.');
+      refresh();
+    };
+    const visible = () => { if (document.visibilityState === 'visible') refresh(); };
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) refresh(); };
+    const messages = typeof BroadcastChannel === 'function' ? new BroadcastChannel('compshop-auth') : null;
+    channel.current = messages;
+    if (messages) messages.onmessage = changed;
+    window.addEventListener('account-session-recheck', recheck);
+    document.addEventListener('visibilitychange', visible);
+    window.addEventListener('pageshow', restored);
+    return () => {
+      messages?.close(); channel.current = null;
+      window.removeEventListener('account-session-recheck', recheck);
+      document.removeEventListener('visibilitychange', visible);
+      window.removeEventListener('pageshow', restored);
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (locked.current) { pendingRefresh.current = true; return; }
+    const ticket = ++sequence.current;
+    setChecking(true); setError('');
     (async () => {
-      try {
-        const current = await services.auth.getCurrentUser();
-        const basket = current ? await services.basket.get({ cart: latest.current.cart, wishlist: latest.current.wishlist }) : null;
-        if (!active) return;
-        if (basket) applyAccountBasket(latest.current, basket);
-        setUser(current);
-        requestAnimationFrame(() => { if (active) { hydrating.current = false; setInitializing(false); } });
-      } catch (failure) { if (active) { setError(errorMessage(failure)); setInitializing(false); } }
+      try { await accept(await services.auth.getCurrentUser(), ticket); }
+      catch (failure) {
+        if (ticket === sequence.current) { setRecordOwner(null); setError(errorMessage(failure)); }
+      } finally {
+        if (ticket === sequence.current) { setCheckedRoute(route); setChecking(false); }
+      }
     })();
-    return () => { active = false; };
-  }, [services, reload]);
+    return () => { if (ticket === sequence.current) sequence.current++; };
+  }, [services, revision, route, accept]);
 
+  const initializing = checking || checkedRoute !== route;
   useEffect(() => {
-    if (!user || initializing || busy || hydrating.current) return;
+    if (!user || initializing || busy || error || !basketReady.current) return;
     let active = true;
-    services.basket.save(user.id, { cart: store.cart, wishlist: store.wishlist }).then(() => { if (active) setBasketError(''); }).catch(failure => { if (active) setBasketError(errorMessage(failure)); });
+    services.basket.save(user.id, { wishlist: store.wishlist })
+      .catch(failure => { if (active) setBasketError(errorMessage(failure)); });
     return () => { active = false; };
-  }, [user?.id, store.cart, store.wishlist, services, initializing, busy]);
+  }, [user?.id, store.wishlist, services, initializing, busy, error]);
 
   useEffect(() => {
     const fresh = store.orders.filter(order => !knownOrders.current.has(order.id));
     store.orders.forEach(order => knownOrders.current.add(order.id));
-    if (!user || initializing) return;
-    fresh.forEach(order => services.orders.captureLocalOrder(order).then(() => window.dispatchEvent(new Event('account-records-updated'))).catch(failure => setBasketError(errorMessage(failure))));
-  }, [store.orders, user?.id, initializing, services]);
+    if (!user || initializing || error) return;
+    fresh.forEach(order => services.orders.captureLocalOrder(order)
+      .then(() => window.dispatchEvent(new Event('account-records-updated'))).catch(failure => setBasketError(errorMessage(failure))));
+  }, [store.orders, user?.id, initializing, error, services]);
 
-  useEffect(() => {
-    const changed = (event: StorageEvent) => {
-      if (event.key !== accountConfig.STORAGE_KEY) return;
-      hydrating.current = true;
-      setUser(null);
-      applyAccountBasket(latest.current, { cart: [], wishlist: [] });
-      refresh();
-    };
-    window.addEventListener('storage', changed);
-    return () => window.removeEventListener('storage', changed);
-  }, [refresh]);
-
-  const signIn = async (input: LoginInput | RegisterInput, register: boolean) => {
-    if (lock.current) throw new Error('An account action is already in progress.');
-    lock.current = true; setBusy(true); setError(''); hydrating.current = true;
-    let authenticated = false;
-    try {
-      const next = register ? await services.auth.register(input as RegisterInput) : await services.auth.login(input);
-      authenticated = true;
-      await mergeGuestIntoAccount(services, latest.current, token.current);
-      setUser(next);
-      await new Promise<void>(resolve => requestAnimationFrame(() => { hydrating.current = false; resolve(); }));
-    } catch (failure) {
-      if (authenticated) await services.auth.logout().catch(() => undefined);
+  async function action(run: (ticket: number) => Promise<void>) {
+    if (locked.current || initializing) throw new Error('Please wait for the current account check.');
+    locked.current = true; setBusy(true); setNotice('');
+    try { await run(++sequence.current); }
+    finally {
+      locked.current = false; setBusy(false);
+      if (pendingRefresh.current) { pendingRefresh.current = false; refresh(); }
+    }
+  }
+  async function endSession(write: () => Promise<void>) {
+    try { await write(); }
+    catch (failure) {
+      if (failure instanceof NetworkError || (failure instanceof ApiError && failure.status >= 500)) pendingRefresh.current = true;
       throw failure;
-    } finally { hydrating.current = false; lock.current = false; setBusy(false); }
-  };
-  const logout = async () => {
-    if (lock.current) throw new Error('An account action is already in progress.');
-    lock.current = true; setBusy(true);
-    try {
-      if (user) await services.basket.save(user.id, { cart: latest.current.cart, wishlist: latest.current.wishlist });
-      await services.auth.logout();
-      setUser(null); applyAccountBasket(latest.current, { cart: [], wishlist: [] });
-      token.current = crypto.randomUUID(); setBasketError('');
-    } finally { lock.current = false; setBusy(false); }
-  };
-  return <AuthContext.Provider value={{ user, initializing, busy, error, basketError, services, refresh, login: input => signIn(input, false), register: input => signIn(input, true), logout,
-    updateProfile: async input => { const next = await services.auth.updateProfile(input); setUser(next); },
-    changePassword: input => services.auth.changePassword(input),
+    }
+    clearIdentity(); setBasketError(''); channel.current?.postMessage('changed');
+  }
+  return <AuthContext.Provider value={{ user: error ? null : user, initializing, busy, error, notice, basketError, services, refresh,
+    register: input => action(async () => { await services.auth.register(input); }),
+    login: input => action(async ticket => {
+      try { const next = await services.auth.login(input); channel.current?.postMessage('changed'); await accept(next, ticket, true); }
+      catch (failure) { clearIdentity(); throw failure; }
+    }),
+    logout: () => action(() => endSession(() => services.auth.logout())),
+    changePassword: input => action(() => endSession(() => services.auth.changePassword(input))),
   }}>{children}</AuthContext.Provider>;
 };
 export function useAuth() { const value = useContext(AuthContext); if (!value) throw new Error('useAuth must be used within AuthProvider'); return value; }

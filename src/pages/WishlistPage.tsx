@@ -11,9 +11,10 @@ export const WishlistPage: React.FC = () => {
 
   const savedProducts = useMemo(() => products.filter(p => wishlist.includes(p.id)), [products, wishlist]);
   const inStock = savedProducts.filter(product => product.stockStatus !== 'out_of_stock' && product.stock > 0);
-  const moveToCart = (product: typeof products[number]) => {
-    addToCart(product, 1);
+  const moveToCart = async (product: typeof products[number]) => {
+    if (!await addToCart(product, 1)) return false;
     if (wishlist.includes(product.id)) toggleWishlist(product.id);
+    return true;
   };
 
   return (

@@ -1,3 +1,14 @@
+import { cartRouter } from './cart/routes.js';
+import { prepareOrders } from './orders/model.js';
+import { Orders } from './orders/service.js';
+import { checkoutRouter, orderRouter } from './orders/routes.js';
+import { Carts, prepareCarts } from './cart/service.js';
+import session from 'express-session';
+import { checkOrigin, requireAuth } from './auth/security.js';
+import { createSessionStore, sessionOptions } from './config/session.js';
+import { Catalog } from './catalog/service.js';
+import { prepareCatalog } from './catalog/models.js';
+import { publicCatalog, adminCatalog } from './catalog/routes.js';
 import cors from 'cors';
 import express, { type ErrorRequestHandler } from 'express';
 import { authRouter } from './auth/routes.js';
@@ -13,10 +24,13 @@ export async function createApp(env: Environment, connection: Connection) {
   const app = express();
   if (env.TRUST_PROXY) app.set('trust proxy', env.TRUST_PROXY);
   app.use(helmet());
-  app.use(cors({ origin: (origin, done) => done(null, !!origin && env.FRONTEND_ORIGINS.includes(origin)), credentials: true }));
+  if (env.NODE_ENV !== 'production') {
+    app.use(cors({ origin: (origin, done) => done(null, !!origin && env.FRONTEND_ORIGINS.includes(origin)),
+      credentials: true, exposedHeaders: ['Retry-After'] }));
+  }
   app.use(express.json({ limit: '32kb' }));
 
-  app.get('/health', (req, res) => {
+  app.get(['/api/health', '/health'], (req, res) => {
     if (!healthQuery.safeParse(req.query).success) {
       res.status(400).json({ error: 'Unexpected health query parameters' });
       return;
@@ -25,7 +39,23 @@ export async function createApp(env: Environment, connection: Connection) {
     res.status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'unavailable' });
   });
 
-  app.use('/api/auth', await authRouter(env, connection));
+  await prepareCatalog(connection.db!);
+  await prepareCarts(connection.db!);
+  await prepareOrders(connection.db!);
+  const catalog = new Catalog(connection);
+  const options = sessionOptions(env, await createSessionStore(connection));
+  const loadSession = session(options);
+  app.use(['/api/auth','/api/admin','/api/cart','/api/checkout','/api/orders'], checkOrigin(env.FRONTEND_ORIGINS, env.NODE_ENV === 'production'),
+    (req, res, next) => loadSession(req, res, error => error ? next(new Error('Session storage unavailable')) : next()));
+  app.use('/api/auth', await authRouter(env, connection, options));
+  const orders = new Orders(connection);
+  const authenticate = requireAuth(env.SESSION_SECRET, options.name, options.cookie);
+  app.use('/api/checkout', checkoutRouter(orders, authenticate));
+  app.use('/api/orders', orderRouter(orders, authenticate));
+  app.use('/api/admin/orders', orderRouter(orders, authenticate, true));
+  app.use('/api/cart', cartRouter(new Carts(connection.db!), requireAuth(env.SESSION_SECRET, options.name, options.cookie)));
+  app.use('/api/admin', adminCatalog(catalog, requireAuth(env.SESSION_SECRET, options.name, options.cookie)));
+  app.use('/api', publicCatalog(catalog));
   app.use((_req, res) => { res.status(404).json({ error: 'Not found' }); });
 
   const handleError: ErrorRequestHandler = (err: unknown, _req, res, next) => {

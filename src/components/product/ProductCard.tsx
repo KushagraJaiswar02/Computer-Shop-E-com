@@ -9,7 +9,7 @@ import { extractSpecChips } from '../../features/catalog/specUtils';
 const MAX_COMPARE = 4;
 interface ProductCardProps {
   product: Product;
-  onAddToCart?: (product: Product) => void;
+  onAddToCart?: (product: Product) => void | Promise<boolean>;
   cartActionLabel?: string;
   muteUnavailable?: boolean;
 }
@@ -27,7 +27,7 @@ export const ProductCardSkeleton: React.FC = () => (
 );
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, cartActionLabel = 'Add to Cart', muteUnavailable = false }) => {
-  const { addToCart, wishlist, toggleWishlist, compareList, toggleCompare, focusedProductId, setFocusedProductId } = useStore();
+  const { loading, addToCart, wishlist, toggleWishlist, compareList, toggleCompare, focusedProductId, setFocusedProductId } = useStore();
   const [added, setAdded] = useState(false);
   const [heartPop, setHeartPop] = useState(0);
   const addedTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -48,10 +48,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, 
     previouslySaved.current = saved;
   }, [saved]);
 
-  const handleAdd = (event: React.MouseEvent) => {
+  const handleAdd = async (event: React.MouseEvent) => {
     event.preventDefault(); event.stopPropagation();
     if (unavailable) return;
-    if (onAddToCart) onAddToCart(product); else addToCart(product, 1);
+    if (await (onAddToCart ? onAddToCart(product) : addToCart(product, 1)) === false) return;
     clearTimeout(addedTimer.current);
     setAdded(true);
     addedTimer.current = setTimeout(() => setAdded(false), 1200);
@@ -82,7 +82,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, 
           </div>
           {product.originalPrice !== undefined && product.originalPrice > product.price && <span className="block whitespace-nowrap text-[10px] leading-tight font-sans text-muted line-through price">{formatPrice(product.originalPrice)}</span>}
           <div className="mt-1.5 flex items-center gap-0 min-[360px]:gap-0.5 sm:gap-1.5">
-            <button type="button" disabled={unavailable} onClick={handleAdd} aria-label={unavailable ? `${product.name} is out of stock` : `${cartActionLabel === 'Move to cart' ? 'Move' : 'Add'} ${product.name} to cart`}
+            <button type="button" disabled={unavailable || loading} onClick={handleAdd} aria-label={unavailable ? `${product.name} is out of stock` : `${cartActionLabel === 'Move to cart' ? 'Move' : 'Add'} ${product.name} to cart`}
               className={`card-action flex h-10 min-w-10 flex-1 items-center justify-center gap-0.5 rounded-lg border px-0.5 sm:px-1 text-[10px] sm:text-xs font-semibold ${unavailable ? 'cursor-not-allowed border-border bg-surface-soft text-muted dark:border-border dark:bg-surface-elevated/40 dark:text-muted' : added ? 'border-success bg-success/10 text-success-ink dark:bg-success/10 dark:text-success-ink' : 'border-border bg-surface-soft/80 text-main dark:border-border dark:bg-surface-elevated/70 dark:text-main'}`}>
               {added ? <Check aria-hidden="true" className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 shrink-0" /> : !unavailable && <ShoppingBag aria-hidden="true" className="hidden min-[480px]:block h-3.5 w-3.5 shrink-0" />}
               <span className={`${added ? 'text-[9px] sm:text-xs' : ''} leading-tight`}>{unavailable ? 'Out of stock' : added ? 'Added' : cartActionLabel}</span>

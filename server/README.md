@@ -1,6 +1,20 @@
 # Computer Shop API
 
-This Node.js 22.18+ API uses MongoDB for accounts, sessions and request quotas. Run `pnpm install` from the repository root. For local development, copy `server/.env.example` to `server/.env` and use the included command to generate an independent 32-byte hex session secret.
+## Checkout and orders
+
+Authenticated customers review `GET /api/checkout/preview`, then submit `POST /api/checkout` with the quote fingerprint, a UUID checkout request ID, payment method (`cod` or `online`), and a shipping address (fullName, street, city, state, postalCode, phone). Writes use the existing session, Origin and CSRF contract. All amounts are INR paise. The current total is the merchandise subtotal. Shipping charges, additional taxes and discounts require an approved pricing rule.
+
+Keep the same request ID and payload across timeouts. Creation returns 201 and an exact replay returns 200. Reusing the ID with changed input, submitting a stale quote, or requesting unavailable stock returns 409. A successful transaction stores immutable line snapshots, holds the units, writes audit events and clears the matching cart revision.
+
+Customer routes include `GET /api/orders?page=1&limit=20`, `GET /api/orders/:id`, and `POST /api/orders/:id/cancel`. Admins can list and read orders under `/api/admin/orders` and PATCH `/:id/status` there with an action of processing, shipped, delivered or cash_collected. List limits are 1–100.
+
+COD orders start confirmed with pending payment. Processing retains the hold. Shipping consumes the hold. Delivery leaves cash pending until an admin records collection. Pre-dispatch cancellation returns stock once, including for an archived product. After dispatch, an admin who has received and inspected the entire order can POST to `/api/admin/orders/:id/returns` with `receivedInSellableCondition: true` and a reason of `refused_delivery` or `customer_return`. This restocks once. Previously collected or verified funds keep their payment status for separate refund reconciliation.
+
+Online orders await payment for 15 minutes. The server starts an expiry sweep on startup and scans batches of up to 50 every 30 seconds. Multiple instances can run concurrently. Release and audit commit together. Monitor structured order_expiry_failed and order_expiry_scan_failed errors. Investigate persistent counter mismatches before repairing inventory. There is no active-order TTL.
+
+The internal verified-payment operation is reserved for a future provider adapter. The adapter must authenticate provider messages, bind the provider transaction to this order, validate amount and currency, deduplicate events, and reconcile late captures and refunds. There is no public payment confirmation operation. A verified timely payment would confirm the order while keeping inventory reserved until shipping. Cancelling a paid order preserves its payment status for reconciliation.
+
+This Node.js 22.18+ API uses a MongoDB replica set for accounts, sessions, request quotas and the catalogue. Run `pnpm install` from the repository root. For local development, copy `server/.env.example` to `server/.env` and use the included command to generate an independent 32-byte hex session secret.
 
 ```sh
 pnpm --filter @compshop/server build
@@ -9,7 +23,7 @@ pnpm --filter @compshop/server start
 
 ## Browser integration
 
-Use `credentials: 'include'` on requests and `Content-Type: application/json` for JSON bodies. The browser supplies the Origin header on unsafe requests.
+Use relative paths under `/api` and `credentials: 'same-origin'` on requests and `Content-Type: application/json` for JSON bodies. The browser supplies the Origin header on unsafe requests.
 
 | Method and path | Input | Success |
 | --- | --- | --- |
@@ -19,29 +33,29 @@ Use `credentials: 'include'` on requests and `Content-Type: application/json` fo
 | GET /api/auth/me | Session cookie | 200, `{ user }`, or 401 |
 | POST /api/auth/logout | Empty body or `{}` | 204, cookie cleared |
 | PATCH /api/auth/change-password | `{ currentPassword, newPassword }` | 204, all earlier logins revoked |
-| GET /health | None | 200 when connected, 503 when disconnected |
+| GET /api/health | None | 200 when connected, 503 when disconnected |
 
-Bootstrap before registration or login. Keep the CSRF token in memory and send it in `X-CSRF-Token` on every subsequent POST or PATCH except bootstrap. Bootstrap can retrieve a session's token after a page reload. Login replaces the token and cookie. Use `/me` to restore the public user. After logout or a password change, discard the token and bootstrap again before signing in.
+Bootstrap before registration or login. Keep the CSRF token in memory and send it in `X-CSRF-Token` on every subsequent POST, PATCH or DELETE except bootstrap. Bootstrap can retrieve a session's token after a page reload. Login replaces the token and cookie. Use `/me` to restore the public user. After logout or a password change, discard the token and bootstrap again before signing in.
 
-Public users contain only `id`, `name`, `email`, `role`, `isActive` and `emailVerified`. Registration trims names (2–80 characters), normalizes email, and accepts passwords of 15–128 characters. Unexpected fields and invalid inputs return 400. Duplicate registration returns 409. Incorrect passwords, unknown emails and inactive accounts receive the same login failure (401). Origin, CSRF, insecure production transport and incorrect current-password failures return 403. Quota exhaustion returns 429 with Retry-After in seconds. Error bodies use `{ error }`.
+Public users contain only `id`, `name`, `email`, `role`, `isActive` and `emailVerified`. Registration trims names (2 to 80 characters), normalizes email, and accepts passwords of 15 to 128 characters. Unexpected fields and invalid inputs return 400. Duplicate registration returns 409. Incorrect passwords, unknown emails and inactive accounts receive the same login failure (401). Origin, CSRF, insecure production transport and incorrect current-password failures return 403. Quota exhaustion returns 429 with Retry-After in seconds. Error bodies use `{ error }`.
 
 ## Sessions and writes
 
 The default idle timeout is eight hours. Activity renews the browser cookie and MongoDB expiry together. There is no absolute lifetime cap. Sessions carry a CSRF token and, after login, a user ID and keyed credential tag. Protected requests check the current account and tag. Password changes atomically compare the previous hash before replacing it. The new hash invalidates all old tags immediately. Cleanup removes sessions for the superseded credential. A stale record written after cleanup cannot authorize another request.
 
-Passwords use Argon2id with 64 MiB memory, three iterations and one lane. Controllers use validated account-service operations and explicit public-field allowlists. Keep that boundary for future endpoints. MongoDB collection validation also covers bulk writes. When upgrading an existing database, review its existing records separately.
+Passwords use Argon2id with 64 MiB memory, three iterations and one lane. Controllers use validated account-service operations and explicit public-field allowlists. Before changing the user validator, startup scans for incompatible records and fails closed. Stop writers and back up the database before migration. Normalize and deduplicate email, trim names and repair invalid records via an approved offline migration. Imported hashes must use Argon2id v19, 64 MiB, three iterations, one or four lanes, a 16-byte salt and a 32-byte hash. Re-enroll credentials with unsupported formats. New hashes use one lane.
 
-MongoDB-backed fixed-window quotas allow 30 login attempts per client IP and 10 per normalized email per 15 minutes, five registrations per IP per hour, 60 CSRF bootstraps per IP per five minutes, and 10 password changes per user per 15 minutes. Both successful and failed attempts consume quota. Counter keys are keyed digests.
+MongoDB-backed fixed-window quotas allow 30 login attempts per client IP and 10 per normalized email per 15 minutes, five registrations per IP per hour, 60 CSRF bootstraps per IP per five minutes, and 10 password changes per user per 15 minutes. Both successful and failed attempts consume quota. Counter keys are keyed digests. IPv6 quotas group addresses by /64. Each process admits two concurrent Argon2 jobs and returns 503 when busy. A local benchmark measured 167 ms and 107 MiB process peak RSS for one hash, and 215 ms and 171 MiB for two simultaneous hashes. Measure on production hardware before scaling the worker count; rate limits expire at the fixed-window boundary.
 
 ## Deployment
 
-Set NODE_ENV explicitly. Deploy with `NODE_ENV=production`, an independently generated SESSION_SECRET from a secret manager, a MONGODB_URI naming the intended database, and comma-separated HTTPS FRONTEND_ORIGINS. PORT defaults to 3001. The database principal needs collection creation, collMod, index management and application read/write access.
+Build the storefront at the repository root and the backend workspace separately. Run Express on loopback port 3001. Caddy serves the built storefront directly with SPA fallback and forwards /api and /api/* to Express. Use the checked-in deploy/Caddyfile with SHOP_HOST set to the public DNS name and SHOP_DIST to the absolute frontend dist directory. Supply DNS, persistent Caddy certificate storage and reachable HTTPS ingress. The health probe is GET /api/health. In development Vite forwards relative /api requests to local Express. Explicit credentialed CORS is available only outside production, including Retry-After for cross-origin development tooling.
 
-Terminate TLS at a trusted reverse proxy, restrict direct API ingress to it and overwrite forwarded headers. Set TRUST_PROXY to that proxy's IP or dedicated CIDR. Production authentication requires Express to see HTTPS. Remote production MongoDB connections require verified TLS. The local test exception requires directConnection=true and a literal loopback IP. Keep certificate verification enabled.
+Set NODE_ENV=production, FRONTEND_ORIGINS to the single public HTTPS origin, TRUST_PROXY=127.0.0.1, an independent random SESSION_SECRET, and MONGODB_URI with an explicit database name. Caddy terminates TLS and sets forwarding headers. Keep direct backend ingress private. The host-only production cookie uses Secure, HttpOnly, Path=/ and SameSite=Lax. Keep session-bound tokens and Origin checks on writes.
 
-Production uses a host-only `__Host-compshop.sid` cookie with Secure, HttpOnly and Path=/. SameSite defaults to Lax. A cross-site frontend requires SameSite=None, HTTPS and browser support for third-party cookies. Origin and session-bound CSRF checks apply independently of CORS.
+Use a MongoDB replica set with a journaled voting majority. Reads select the primary with majority read concern by default. Session retrieval and the final single-account identity check use linearizable reads with a five-second deadline. Security-sensitive writes request majority acknowledgement and journaling with a five-second write-concern timeout. Incompatible URI settings fail startup. Remote MongoDB requires verified TLS; the direct literal loopback exception is for local development and tests. During elections requests may fail or time out. An ambiguous write acknowledgement requires reconciliation; confirm login state or try signing in with the new password before repeating a change. A request already authorized can finish as revocation commits. Login rechecks the credential after saving and before emitting success. Subsequent protected requests revalidate it. After a committed password change, cleanup retries once and the TTL index eventually removes unreachable rows. All renewals require a live stored BSON date evaluated by MongoDB.
 
-Keep DEBUG, NODE_DEBUG and MongoDB command logging disabled. Redact Cookie, Set-Cookie, CSRF headers, authorization data and request/response bodies in proxy and telemetry logs. Secret rotation invalidates existing sessions. Configure edge request limits and size Argon2 capacity for the deployment.
+The application database user needs CRUD, collection creation, collMod and index management on its dedicated database. Keep DEBUG, NODE_DEBUG and MongoDB command logging disabled. Redact Cookie, Set-Cookie, CSRF headers, authorization data and request/response bodies in proxy and telemetry logs. Secret rotation invalidates existing sessions. Configure edge request limits and size Argon2 capacity for the deployment.
 
 ## Verification
 
@@ -50,4 +64,76 @@ pnpm --filter @compshop/server typecheck
 pnpm --filter @compshop/server test
 ```
 
-For CI and release verification, set MONGODB_TEST_PORT to a local MongoDB test instance and run `pnpm --filter @compshop/server test:live`. This command requires the port. Integration tests use unique loopback databases and register cleanup before setup. The ordinary test command supports unit-only verification when a database is unavailable.
+For CI and release verification, set MONGODB_TEST_PORT to the primary port of a disposable local MongoDB test replica set and run `pnpm --filter @compshop/server test:live`. This command requires the port. Integration tests use unique loopback databases and register cleanup before setup. The ordinary test command supports unit-only verification when a database is unavailable.
+
+## Catalogue and inventory
+
+Build the server, provision its replica set and run `pnpm --filter @compshop/server seed:categories` once per database. This transaction imports the storefront's existing eight categories and 22 subcategories from `src/data/catalogCategories.json`, preserves their identifiers and order, and records completion. Re-running the command preserves subsequent edits and deletions. Conflicting existing identities abort the migration. Package the JSON file at its repository-relative path for the import. Product fixtures and browser-local stock are demonstration data. A fresh database starts without products.
+
+### Public endpoints
+
+| Method and path | Result |
+| --- | --- |
+| GET /api/products | `{ products, total, page, limit }`. Only published, unarchived items. |
+| GET /api/products/:slug | `{ product }`. Missing, unpublished and archived items return 404. |
+| GET /api/categories | `{ categories }`. Ordered roots with nested subcategories. |
+| GET /api/categories/:slug | `{ category }`. Accepts a root or child slug. |
+
+Product lists accept `q` (literal search), `category`, `subcategory`, comma-separated `brand`, `inStock`, `deal`, `minPrice`, `maxPrice`, `sort`, `page` and `limit`. Search covers name, SKU, brand, category, series, short description and technical attributes. Sorting supports featured, newest, price-asc, price-desc and discount with a stable slug tie-breaker. Default page size is 24, maximum 100. URL price bounds use decimal rupees with up to two decimal places, matching the existing shop URLs. The server converts them to integer paise. Invalid filters return 400.
+
+Product DTOs include stable id and slug, name, SKU, brand and category identifiers and display names, optional subcategory and series, INR currency, integer priceMinor and originalPriceMinor, calculated discountPercent, stock and derived stockStatus, descriptions, images, technical attributes, warrantyMonths, isFeatured and createdAt. Future frontend integration should format paise as rupees. The existing product interface uses rupees. Product images accept a site-relative path or HTTPS URL. Reviews, ratings, expiring promotions, product variants and compatibility recommendations remain separate from this contract.
+
+### Admin endpoints
+
+Admin requests use the same cookie, Origin and CSRF contract as authentication. The server loads the active user's current role for every admin request. Anonymous callers receive 401 and customers receive 403. Provisioning administrator accounts is outside this API.
+
+| Method and path | Input | Success |
+| --- | --- | --- |
+| GET /api/admin/products | Public listing filters | Same envelope, includes drafts, archived products and their status flags |
+| GET /api/admin/products/:slug | None | `{ product }` with admin status flags |
+| POST /api/admin/products | slug, name, sku, brandId, brandName, categoryId, priceMinor and optional product metadata | 201 `{ slug }`, initially unpublished with zero stock |
+| PATCH /api/admin/products/:slug | Non-empty subset of editable product metadata | 204 |
+| PATCH /api/admin/products/:slug/publication | `{ published: boolean }` | 204 |
+| DELETE /api/admin/products/:slug | Empty | 204, archives the product and preserves its references |
+| POST /api/admin/products/:slug/stock | `{ adjustmentId, delta, reason }` | 200 `{ adjustmentId, stock }` |
+| POST /api/admin/categories | slug, name, optional parentId and metadata | 201 `{ category }` |
+| PATCH /api/admin/categories/:slug | Name, description, image, iconName, featuredTechSpecs or order | 200 `{ category }` |
+| DELETE /api/admin/categories/:slug | Empty | 204, or 409 while referenced by a child or any product |
+
+Editable product fields are name, sku, brandId, brandName, categoryId, subcategoryId, series, priceMinor, originalPriceMinor, shortDescription, description, images, attributes, warrantyMonths, isFeatured and allowBackorder. Slugs are immutable. SKU uniqueness is case-insensitive through normalization. Prices range from zero through 10 billion paise. Stock status is derived from quantity, with low stock below five units and optional backorder at zero. Category nesting is limited to one child level. A root or child slug is globally unique. Siblings have unique names ignoring case.
+
+Each admin mutation and its audit event commit in the same transaction. Audit records contain actor, action, target, time, changed field names and stock movement details, as applicable. Product assignments write the referenced category rows in the transaction so a simultaneous category deletion conflicts and retries. Archived products retain their SKU and category references.
+
+Stock changes use a bounded conditional increment, from zero through one million units. The UUID adjustmentId makes a retry return the original committed result. Use a new UUID for a new movement. Reasons are delivery, correction, damage or return. Reusing an identifier with a different request or exceeding the stock bounds returns 409. An audit-write failure rolls back the stock change. Reuse this service for future inventory operations. Product metadata updates never set stock directly.
+
+### Storefront catalogue integration
+
+The desktop and mobile storefronts use the public product and category endpoints. Run the category seed once against the intended database. An empty product list is valid until a product is published. Browser tests use a separate, disposable local replica set via `MONGODB_TEST_PORT` and Chromium via `CHROMIUM_PATH`. From the repository root run `pnpm test:catalog:browser`.
+
+The browser uses the public slug as its product ID and converts integer paise to rupees for display. Cart reads and writes resolve current catalogue data on the server. Legacy browser baskets are ignored.
+
+The admin preview still reads and writes browser storage. Connecting it will require authenticated admin reads (including unpublished products), CSRF-protected writes, integer paise inputs, separate publication actions and idempotent stock adjustments. The public catalogue service exposes reads only.
+
+### Customer cart
+
+All cart routes require a live authenticated account. Mutations also require the existing trusted Origin and session CSRF token. The API derives ownership from the session. Query parameters and extra body fields are rejected.
+
+| Method | Path | JSON body | Effect |
+| --- | --- | --- | --- |
+| GET | /api/cart | none | Read current cart |
+| POST | /api/cart/items | `{ "productId": "product-slug", "quantity": 1 }` | Increment an existing line or add a line |
+| PATCH | /api/cart/items/:productId | `{ "quantity": 2 }` | Set the absolute quantity of an existing line |
+| DELETE | /api/cart/items/:productId | none | Remove a line, including a deleted product |
+| DELETE | /api/cart | none | Clear the owner's cart |
+
+Success returns HTTP 200 with `{currency, items, subtotalMinor, savingsMinor}`. Each item contains productId, quantity, public product details (null if unavailable), issue, lineTotalMinor, observedPriceMinor and priceChanged. All monetary fields with a Minor suffix are integer paise. Short-stock, hidden, archived and deleted lines remain removable and contribute zero to totals. A quantity change acknowledges the current price. Backorders require future checkout policy and cannot bypass stock checks. GET on a new account returns an empty cart without a write.
+
+The carts collection uses the account ID as its unique primary key. Its validator caps a cart at 100 distinct slugs and quantity at 99 per slug. Each line stores only its slug, quantity and the price the server last observed during an accepted edit. Each document has creation and update timestamps and a revision. Adds and absolute edits compare the revision in an atomic write and recompute after a conflict. The first insert uses the unique primary key to resolve races. Remove and clear use single-document updates. Repeated contention returns 409. Concurrent absolute edits are applied in successful write order. Cart reads and writes never alter inventory. A stock or price change may take effect immediately after validation.
+
+The browser reloads the cart on login, refresh, tab activation and same-origin cart notifications. A failed mutation can have an ambiguous outcome if its response was lost. Refresh reads the server cart before the customer decides whether to submit again. Legacy browser cart contents are never imported. Checkout links remain disabled until a server checkout exists.
+
+### Future checkout reservations
+
+At checkout, re-read the authenticated cart, products, publication state and integer prices. Require confirmation of changed prices. In a transaction, conditionally claim available units for every line and record an expiring pending reservation keyed by a unique checkout attempt ID. Abort the transaction if any claim fails. Reusing an attempt ID must return the existing reservation. All checkouts and admin stock adjustments must use the same available-stock invariant.
+
+A worker should find pending reservations by status and expiry time. Cancellation, payment failure and expiry should each conditionally transition a still-pending reservation and restore its units in the same transaction. Final confirmation should conditionally consume a still-valid reservation exactly once. If expiry wins a race with confirmation, reconcile the payment separately. Retry interrupted work using the same attempt ID. Retain terminal records for reconciliation. A TTL index alone cannot release stock.

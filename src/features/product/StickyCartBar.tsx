@@ -1,3 +1,4 @@
+import { useCart } from '../cart/useCart';
 import React, { useEffect, useState } from 'react';
 import { ShoppingBag } from 'lucide-react';
 import { Product } from '../../types';
@@ -14,6 +15,7 @@ interface StickyCartBarProps {
 }
 
 export const StickyCartBar: React.FC<StickyCartBarProps> = ({ product, priceBoxRef, onAddToCart, isEnquiryOpen }) => {
+  const { loading } = useCart();
   const desktop = useMediaQuery('(min-width: 1024px)');
   const { isCartOpen, isShortcutsModalOpen } = useStore();
   const [priceBoxPassed, setPriceBoxPassed] = useState(false);
@@ -57,7 +59,7 @@ export const StickyCartBar: React.FC<StickyCartBarProps> = ({ product, priceBoxR
           <p className="truncate text-xs sm:text-sm font-semibold text-main dark:text-main" title={product.name}>{product.name}</p>
           <p className="mt-1 font-sans text-sm sm:text-base font-bold text-main dark:text-main price">{formatPrice(product.price)}</p>
         </div>
-        <KeycapButton type="button" variant="primary" onClick={onAddToCart} disabled={unavailable} aria-label={`Add ${product.name} to cart`} className="min-h-11 shrink-0 px-3 text-xs sm:text-sm">
+        <KeycapButton type="button" variant="primary" onClick={onAddToCart} disabled={unavailable || loading} aria-label={`Add ${product.name} to cart`} className="min-h-11 shrink-0 px-3 text-xs sm:text-sm">
           <span className="flex items-center gap-2"><ShoppingBag aria-hidden="true" className="hidden sm:block h-4 w-4" />{unavailable ? 'Out of stock' : 'Add to Cart'}</span>
         </KeycapButton>
       </div>

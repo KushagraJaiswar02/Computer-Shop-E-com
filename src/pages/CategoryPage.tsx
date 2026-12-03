@@ -1,13 +1,17 @@
 import React from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { useStore } from '../context/StoreContext';
+import { useParams, Link, useSearchParams } from 'react-router-dom';
+import { CatalogStatus, PageLinks, useProductPage } from '../features/catalog/useCatalog';
 import { ProductCard } from '../components/product/ProductCard';
 import { ArrowRight, Layers, Cpu, ShieldCheck } from 'lucide-react';
 import { useCategoryDirectory } from '../features/catalog/useCategoryDirectory';
 
 export const CategoryPage: React.FC = () => {
   const { categoryId, subcategoryId } = useParams<{ categoryId: string; subcategoryId?: string }>();
-  const { products } = useStore();
+  const [params] = useSearchParams();
+  const query = new URLSearchParams(params);
+  if (categoryId) query.set('category', categoryId);
+  if (subcategoryId) query.set('subcategory', subcategoryId);
+  const result = useProductPage(query);
   const categories = useCategoryDirectory();
 
   const category = categories.find(c => c.id === categoryId);
@@ -24,10 +28,8 @@ export const CategoryPage: React.FC = () => {
     );
   }
 
-  let catProducts = products.filter(p => p.categoryId === category.id);
-  if (subcategoryId) {
-    catProducts = catProducts.filter(p => p.subcategoryId === subcategoryId);
-  }
+  if (result.loading || result.error) return <CatalogStatus {...result} />;
+  const catProducts = result.data?.products ?? [];
 
   return (
     <div className="min-h-screen bg-background dark:bg-background py-8 transition-colors">
@@ -89,7 +91,7 @@ export const CategoryPage: React.FC = () => {
         {/* Products Grid */}
         <div className="mb-6 flex items-center justify-between text-xs text-muted dark:text-muted">
           <div>
-            Showing <span className="font-sans font-bold text-main dark:text-main">{catProducts.length}</span> components in stock
+            Showing <span className="font-sans font-bold text-main dark:text-main">{result.data?.total}</span> products
           </div>
           <Link
             to={category.href}
@@ -114,6 +116,7 @@ export const CategoryPage: React.FC = () => {
             ))}
           </div>
         )}
+        {result.data && <PageLinks {...result.data} />}
       </div>
     </div>
   );

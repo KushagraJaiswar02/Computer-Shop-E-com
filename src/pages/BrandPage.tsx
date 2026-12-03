@@ -4,6 +4,7 @@ import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/product/ProductCard';
 import { MotionList, productKey } from '../components/motion/MotionList';
 import { Product } from '../types';
+import { manufacturerStyle } from '../features/brands/useBrandDirectory';
 import { formatPrice } from '../lib/utils';
 import { getBrandHref, getBrandProductGroups, getPriceRange } from '../features/catalog/seriesUtils';
 
@@ -51,7 +52,7 @@ export const BrandPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background dark:bg-background py-6 sm:py-8">
+    <div style={manufacturerStyle(brand.slug)} className="manufacturer min-h-screen bg-background dark:bg-background py-6 sm:py-8">
       <div className="shop-container ">
         <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs text-muted dark:text-muted mb-4 font-sans">
           <Link to="/" className="hover:text-accent">Home</Link>
@@ -62,7 +63,7 @@ export const BrandPage: React.FC = () => {
         </nav>
 
         <header className="rounded-xl border border-border dark:border-border bg-surface dark:bg-surface p-4 sm:p-5 mb-4">
-          <h1 className="text-2xl sm:text-3xl font-bold text-main dark:text-main">{brand.name}</h1>
+          <h1 className="maker-heading text-2xl sm:text-3xl font-bold">{brand.name}</h1>
           {brand.description?.trim() && <p className="mt-2 text-sm text-muted dark:text-main">{brand.description}</p>}
           <p className="mt-3 text-sm font-medium text-muted dark:text-main">
             {productCount(brandProducts.length)}
@@ -80,7 +81,7 @@ export const BrandPage: React.FC = () => {
                   type="button"
                   aria-pressed={active}
                   onClick={() => selectSeries(group.series)}
-                  className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${active ? 'border-primary bg-primary text-on-primary' : 'border-border dark:border-border bg-surface dark:bg-surface text-main dark:text-main hover:border-primary'}`}
+                  className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${active ? 'maker-button' : 'border-border dark:border-border bg-surface dark:bg-surface text-main dark:text-main hover:border-primary'}`}
                 >
                   {group.name}<span className="font-sans opacity-80">{group.count}</span>
                 </button>

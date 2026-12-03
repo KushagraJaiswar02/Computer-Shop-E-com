@@ -9,13 +9,13 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "seed:categories": "node --env-file-if-exists=.env scripts/seed-categories.mjs",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "test": "pnpm run build && node --test test/*.test.mjs",
     "test:live": "node -e \"if (!process.env.MONGODB_TEST_PORT) throw new Error('MONGODB_TEST_PORT is required')\" && pnpm test"
   },
   "dependencies": {
     "argon2": "^0.45.2",
-    "connect-mongo": "^6.0.0",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "express-session": "^1.19.0",

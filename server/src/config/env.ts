@@ -7,6 +7,9 @@ function validMongoTransport(value: string, production: boolean): boolean {
     const { options } = new MongoClient(value);
     if (options.tlsInsecure || options.tlsAllowInvalidCertificates || options.tlsAllowInvalidHostnames ||
         options.rejectUnauthorized === false || options.checkServerIdentity) return false;
+    if (production && !/^mongodb(?:\+srv)?:\/\/[^/?]+\/[^/?]+(?:\?|$)/i.test(value)) return false;
+    if (options.readPreference.mode !== 'primary' || (options.writeConcern?.w !== undefined && options.writeConcern.w !== 'majority') ||
+        options.writeConcern?.journal === false || (options.readConcern && options.readConcern.level !== 'majority')) return false;
     if (!production || options.tls) return true;
     return options.directConnection === true && options.hosts.length === 1 &&
       ['127.0.0.1', '::1'].includes(options.hosts[0].host ?? '');
@@ -32,16 +35,13 @@ const schema = z.object({
   SESSION_SECRET: z.string().regex(/^[0-9a-f]{64}$/i),
   FRONTEND_ORIGINS: z.string().transform(value => value.split(',')).pipe(z.array(origin).min(1)),
   SESSION_MAX_AGE_SECONDS: z.coerce.number().int().min(1).max(60 * 60 * 24 * 30).default(28800),
-  SESSION_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  SESSION_SAME_SITE: z.literal('lax').default('lax'),
   TRUST_PROXY: z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]).refine(value => !value.endsWith('/0')).optional(),
 }).superRefine((env, ctx) => {
   if (!validMongoTransport(env.MONGODB_URI, env.NODE_ENV === 'production')) {
     ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message: 'Invalid database connection or TLS settings' });
   }
-  if (env.SESSION_SAME_SITE === 'none' && env.NODE_ENV !== 'production') {
-    ctx.addIssue({ code: 'custom', path: ['SESSION_SAME_SITE'], message: 'None requires secure cookies' });
-  }
-  if (env.NODE_ENV === 'production' && env.FRONTEND_ORIGINS.some(value => !value.startsWith('https://'))) {
+  if (env.NODE_ENV === 'production' && (env.FRONTEND_ORIGINS.length !== 1 || !env.FRONTEND_ORIGINS[0].startsWith('https://'))) {
     ctx.addIssue({ code: 'custom', path: ['FRONTEND_ORIGINS'], message: 'Production requires HTTPS origins' });
   }
 });

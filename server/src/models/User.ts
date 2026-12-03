@@ -1,7 +1,7 @@
 import { Schema, model } from 'mongoose';
 import { accountEmail } from '../auth/validation.js';
 
-export const argon2idHash = /^\$argon2id\$v=19\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+/]{11,}\$[A-Za-z0-9+/]{22,}$/;
+export const argon2idHash = /^\$argon2id\$v=19\$m=65536,t=3,p=(?:1|4)\$[A-Za-z0-9+/]{21}[AQgw]\$[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$/;
 
 const publicProjection = {
   transform: (_document: unknown, result: Record<string, unknown>) => {

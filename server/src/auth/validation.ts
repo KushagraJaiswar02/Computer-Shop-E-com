@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-export const accountEmail = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const normalizedEmailPattern = new RegExp(z.regexes.email.source.replaceAll('A-Za-z', 'a-z'));
+export const accountEmail = z.string().trim().toLowerCase().pipe(z.string().max(254).regex(normalizedEmailPattern));
 const password = z.string().min(15).max(128).refine(value => value.trim().length > 0);
 const currentPassword = z.string().min(1).max(128);
 

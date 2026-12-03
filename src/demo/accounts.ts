@@ -1,15 +1,5 @@
-import type { AccountOrder, AccountUser, ProductRequest } from '../services/account/contracts';
+import type { AccountOrder, ProductRequest } from '../services/account/contracts';
 import type { Product } from '../types';
-
-export type DemoAccountUser = AccountUser & { password: string };
-export const createDemoUsers = (): DemoAccountUser[] => Array.from({ length: 24 }, (_, index) => ({
-  id: index === 0 ? 'mock-demo-customer' : `demo-customer-${index + 1}`,
-  name: index === 0 ? 'Demo Customer' : `Demo Customer ${index + 1}`,
-  email: index === 0 ? 'demo@example.test' : `customer${index + 1}@example.com`,
-  phone: `+91 90000 ${String(index + 1).padStart(5, '0')}`,
-  password: index === 0 ? 'DemoPass123!' : 'DemoCustomer123!',
-  role: 'customer',
-}));
 
 export const createDemoAccountRecords = (products: Product[]) => {
   const statuses: AccountOrder['status'][] = ['Placed', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled', 'Delivered'];

@@ -1,14 +1,13 @@
 import { accountConfig } from '../../config/account';
-import { AddressInput, CardDetailsInput, LoginInput, PasswordInput, ProfileInput, RegisterInput } from './contracts';
+import { AddressInput, CardDetailsInput, LoginInput, PasswordInput, RegisterInput } from './contracts';
 
 export type FieldErrors = Record<string, string>;
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 export const validPhone = (phone: string) => /^[+\d\s().-]+$/.test(phone) && phone.replace(/\D/g, '').length >= 7 && phone.replace(/\D/g, '').length <= 15;
-export function validateProfile(input: ProfileInput): FieldErrors {
+function validateProfile(input: Pick<RegisterInput, 'name' | 'email'>): FieldErrors {
   const errors: FieldErrors = {};
   if (input.name.trim().length < 2 || input.name.trim().length > 80) errors.name = 'Enter a name between 2 and 80 characters.';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(input.email))) errors.email = 'Enter a valid email address.';
-  if (!validPhone(input.phone)) errors.phone = 'Enter a valid phone number, including a country code if needed.';
   return errors;
 }
 export function validateLogin(input: LoginInput): FieldErrors {
@@ -16,14 +15,14 @@ export function validateLogin(input: LoginInput): FieldErrors {
 }
 export function validateRegistration(input: RegisterInput, confirmPassword?: string): FieldErrors {
   const errors = validateProfile(input);
-  if (input.password.length < accountConfig.PASSWORD_MIN_LENGTH) errors.password = `Use at least ${accountConfig.PASSWORD_MIN_LENGTH} characters.`;
+  if (!input.password.trim() || input.password.length < accountConfig.PASSWORD_MIN_LENGTH || input.password.length > 128) errors.password = 'Use a password of 15 to 128 characters.';
   if (confirmPassword !== undefined && input.password !== confirmPassword) errors.confirmPassword = 'Passwords do not match.';
   return errors;
 }
 export function validatePassword(input: PasswordInput): FieldErrors {
   const errors: FieldErrors = {};
   if (!input.currentPassword) errors.currentPassword = 'Enter your current password.';
-  if (input.newPassword.length < accountConfig.PASSWORD_MIN_LENGTH) errors.newPassword = `Use at least ${accountConfig.PASSWORD_MIN_LENGTH} characters.`;
+  if (!input.newPassword.trim() || input.newPassword.length < accountConfig.PASSWORD_MIN_LENGTH || input.newPassword.length > 128) errors.newPassword = 'Use a password of 15 to 128 characters.';
   if (input.currentPassword === input.newPassword) errors.newPassword = 'Choose a different password.';
   if (input.newPassword !== input.confirmPassword) errors.confirmPassword = 'Passwords do not match.';
   return errors;

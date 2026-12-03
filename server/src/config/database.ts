@@ -1,10 +1,12 @@
 import mongoose from 'mongoose';
 import { MongoServerError } from 'mongodb';
 import { User, argon2idHash } from '../models/User.js';
+import { normalizedEmailPattern } from '../auth/validation.js';
 
 export async function connectDatabase(uri: string) {
   mongoose.set('runValidators', true);
-  await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000, autoIndex: false, autoCreate: false });
+  await mongoose.connect(uri, { readPreference: 'primary', readConcern: { level: 'majority' },
+    writeConcern: { w: 'majority', journal: true, wtimeoutMS: 5000 }, serverSelectionTimeoutMS: 5000, autoIndex: false, autoCreate: false });
   try {
     const db = mongoose.connection.db!;
     const validator = { $jsonSchema: {
@@ -12,14 +14,16 @@ export async function connectDatabase(uri: string) {
       required: ['name', 'email', 'passwordHash', 'role', 'isActive', 'emailVerified', 'createdAt', 'updatedAt'],
       properties: {
         _id: { bsonType: 'objectId' },
-        name: { bsonType: 'string', minLength: 2, maxLength: 80 },
-        email: { bsonType: 'string', maxLength: 254, pattern: /^[^A-Z\s@]+@[^A-Z\s@]+\.[^A-Z\s@]+$/.source },
+        name: { bsonType: 'string', minLength: 2, maxLength: 80, pattern: /^\S[\s\S]*\S$/.source },
+        email: { bsonType: 'string', maxLength: 254, pattern: normalizedEmailPattern.source },
         passwordHash: { bsonType: 'string', pattern: argon2idHash.source },
         role: { enum: ['customer', 'admin'] }, isActive: { bsonType: 'bool' }, emailVerified: { bsonType: 'bool' },
         createdAt: { bsonType: 'date' }, updatedAt: { bsonType: 'date' },
       },
     } };
     const collection = User.collection.name;
+    const invalid = await db.collection(collection).findOne({ $nor: [validator] }, { projection: { _id: 1 } });
+    if (invalid) throw new Error('Existing users require migration before startup');
     try {
       await db.createCollection(collection, { validator });
     } catch (error) {
