@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { MongoServerError, type ClientSession, type Filter } from 'mongodb';
+import { MongoServerError, ObjectId, type ClientSession, type Filter, type Sort } from 'mongodb';
 import type { Connection } from 'mongoose';
 import { ApiError } from '../auth/service.js';
 import type { ProductRow } from '../catalog/models.js';
@@ -10,6 +10,7 @@ import { orderView, type Checkout, type Line, type Order, type Status } from './
 type Cart = { _id: string; revision: number; lines: { productId: string; quantity: number; observedPriceMinor: number }[] };
 type Action = 'cancel' | 'expire' | 'processing' | 'shipped' | 'delivered' | 'verified_payment';
 export type VerifiedPayment = { orderId: string; reference: string; currency: 'INR'; amountMinor: number };
+type AdminQuery = { page:number; limit:number; q?:string; status?:Status; paymentStatus?:Order['paymentStatus']; from?:string; to?:string; sort:'date-desc'|'date-asc'|'total-desc'|'total-asc' };
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const conflict = (message: string) => new ApiError(409, message);
 const overdue = { $lte: ['$reservation.expiresAt', '$$NOW'] };
@@ -19,6 +20,11 @@ export class Orders {
   private get rows() { return this.db.collection<Order>('orders'); }
   private get products() { return this.db.collection<ProductRow>('products'); }
   private get carts() { return this.db.collection<Cart>('carts'); }
+  private async history(orderId:string, action:string, actorId:string, actorRole:string, previous:string|null, next:string,
+    session:ClientSession, reason?:string, paymentId?:string) {
+    await this.db.collection('orderHistory').insertOne({ orderId, action, actorId, actorRole, previous, next,
+      at:new Date(), ...(reason && {reason}), ...(paymentId && {paymentId}) }, {session});
+  }
   private transaction<T>(run: (session: ClientSession) => Promise<T>) {
     return this.connection.getClient().withSession(s => s.withTransaction(() => run(s), {
       readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority', journal: true },
@@ -50,7 +56,8 @@ export class Orders {
     return this.transaction(async session => { const { revision, ...view } = await this.quote(owner,session); return view; });
   }
 
-  private async inventory(order: Order, movement: 'reserve' | 'release' | 'consume' | 'return', actorId: string, session: ClientSession) {
+  private async inventory(order: Order, movement: 'reserve' | 'release' | 'consume' | 'return', actorId: string,
+    actorRole: 'customer' | 'admin' | 'system' | 'payment-provider', reason: string, session: ClientSession) {
     for (const item of order.items) {
       const reserve = movement === 'reserve';
       const delta = reserve ? -item.quantity : movement === 'consume' ? 0 : item.quantity;
@@ -67,14 +74,19 @@ export class Orders {
         if (movement === 'return') throw conflict('Inventory cannot accept all returned units.');
         throw new Error('Reservation inventory mismatch');
       }
+      const product = await this.products.findOne({ _id: item.productId }, { session, projection: { stock: 1, reserved: 1 } });
+      if (!product) throw new Error('Inventory product disappeared');
+      const reserved = product.reserved ?? 0;
       await this.db.collection<{_id: string; [k: string]: unknown}>('catalogAudit').insertOne({
         _id: [order._id,movement,item.productId].join(':'), actorId, action: 'order.' + movement, target: item.productId,
-        orderId: order._id, delta, reservedDelta, at: new Date(),
+        actorRole, reason, sku: item.sku, orderId: order._id, delta, reservedDelta, at: new Date(),
+        previousAvailable: product.stock - delta, newAvailable: product.stock,
+        previousReserved: reserved - reservedDelta, newReserved: reserved,
       }, { session });
     }
   }
 
-  async checkout(owner: string, input: Checkout) {
+  async checkout(owner: string, input: Checkout, actorRole: 'customer' | 'admin' = 'customer') {
     if (input.paymentMethod !== 'online') throw new ApiError(400,'Online payment is the only checkout method.');
     const key = { customerId: owner, checkoutRequestId: input.checkoutRequestId };
     const fingerprint = hash([input.quoteFingerprint,'online',input.shippingAddress]);
@@ -101,7 +113,8 @@ export class Orders {
           items: quote.items, currency: 'INR', subtotalMinor: quote.subtotalMinor, totalMinor: quote.totalMinor,
           createdAt: now, updatedAt: now };
         await this.rows.insertOne(order,{ session });
-        await this.inventory(order,'reserve',owner,session);
+        await this.history(id,'created',owner,actorRole,null,'awaiting_payment',session);
+        await this.inventory(order,'reserve',owner,actorRole,'checkout',session);
         const cleared = await this.carts.updateOne({ _id: owner, revision: quote.revision },
           { $set: { lines: [] }, $inc: { revision: 1 }, $currentDate: { updatedAt: true } }, { session });
         if (!cleared.matchedCount) throw conflict('Cart changed. Review the new quote.');
@@ -133,11 +146,49 @@ export class Orders {
     for (const row of rows) orders.push(orderView(await this.current(row)));
     return { orders, page, limit, total: await this.rows.countDocuments(filter) };
   }
-  async cancel(id: string, owner: string) {
-    return orderView(await this.transition(id,'cancel',owner,owner));
+  async adminList(query:AdminQuery) {
+    const filter:Filter<Order> = {};
+    if (query.status) filter.status=query.status;
+    if (query.paymentStatus) filter.paymentStatus=query.paymentStatus;
+    if (query.from || query.to) filter.createdAt={...(query.from && {$gte:new Date(query.from+'T00:00:00.000Z')}),
+      ...(query.to && {$lt:new Date(new Date(query.to+'T00:00:00.000Z').getTime()+86400000)})};
+    if (query.q) {
+      const pattern=new RegExp(query.q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i');
+      const users=await this.db.collection('users').find({email:pattern},{projection:{_id:1},maxTimeMS:3000}).limit(501).toArray();
+      if (users.length>500) throw new ApiError(400,'Search is too broad. Enter a more specific email or name.');
+      filter.$or=[{_id:pattern},{'shippingAddress.fullName':pattern},{customerId:{$in:users.map(user=>String(user._id))}}];
+    }
+    const sorts:Record<AdminQuery['sort'],Sort>={'date-desc':{createdAt:-1,_id:-1},'date-asc':{createdAt:1,_id:1},
+      'total-desc':{totalMinor:-1,_id:-1},'total-asc':{totalMinor:1,_id:1}};
+    const [rows,total]=await Promise.all([this.rows.find(filter,{maxTimeMS:3000}).sort(sorts[query.sort]).skip((query.page-1)*query.limit).limit(query.limit).toArray(),
+      this.rows.countDocuments(filter,{maxTimeMS:3000})]);
+    const ids=rows.map(row=>row.customerId).filter(id=>ObjectId.isValid(id)).map(id=>new ObjectId(id));
+    const users=await this.db.collection('users').find({_id:{$in:ids}},{projection:{email:1},maxTimeMS:3000}).toArray();
+    const emails=new Map(users.map(user=>[String(user._id),user.email as string]));
+    return {orders:rows.map(row=>({...orderView(row),customerId:row.customerId,customerEmail:emails.get(row.customerId) ?? null})),page:query.page,limit:query.limit,total};
+  }
+  async adminDetails(id:string) {
+    const row=await this.rows.findOne({_id:id});
+    if (!row) throw new ApiError(404,'Order not found');
+    const user=ObjectId.isValid(row.customerId) ? await this.db.collection('users').findOne({_id:new ObjectId(row.customerId)},{projection:{email:1}}) : null;
+    const {history}=await this.adminHistory(id,1,20);
+    return {customer:{id:row.customerId,email:user?.email ?? null},history};
+  }
+  async adminHistory(id:string,page:number,limit:number) {
+    if (!await this.rows.findOne({_id:id},{projection:{_id:1}})) throw new ApiError(404,'Order not found');
+    const filter={orderId:id};
+    const [history,total]=await Promise.all([this.db.collection('orderHistory').find(filter,{projection:{_id:0},maxTimeMS:3000})
+      .sort({at:-1,_id:-1}).skip((page-1)*limit).limit(limit).toArray(),this.db.collection('orderHistory').countDocuments(filter,{maxTimeMS:3000})]);
+    return {history,total,page,limit};
+  }
+  async cancel(id: string, owner: string, actorRole: 'customer' | 'admin' = 'customer') {
+    return orderView(await this.transition(id,'cancel',owner,owner,undefined,actorRole));
   }
   async fulfil(id: string, action: 'processing' | 'shipped' | 'delivered', admin: string) {
     return orderView(await this.transition(id,action,admin));
+  }
+  async adminCancel(id:string, admin:string, reason:string) {
+    return orderView(await this.transition(id,'cancel',admin,undefined,undefined,'admin',reason));
   }
   // Only a future adapter that authenticates the provider and binds its payment to this order may call this.
   async acceptVerifiedPayment(payment: VerifiedPayment) {
@@ -151,18 +202,20 @@ export class Orders {
       if (!row) throw new ApiError(404,'Order not found');
       if (row.status === 'returned' && row.returnReason === reason) return orderView(row);
       if (!['delivered','shipped'].includes(row.status)) throw conflict('Only dispatched orders may be received back.');
-      await this.inventory(row,'return',admin,session);
-      await queueRefund(this.db,row,session);
+      await this.inventory(row,'return',admin,'admin',reason,session);
+      await queueRefund(this.db,row,session,admin,'admin');
       const now = new Date();
       const returned = await this.rows.findOneAndUpdate({ _id:id,status:row.status },{ $set:{
         status:'returned', returnReason:reason, returnedAt:now, updatedAt:now,
         paymentStatus:row.paymentStatus === 'pending' ? 'cancelled' : row.paymentStatus,
       } },{ session,returnDocument:'after' });
+      await this.history(id,'returned',admin,'admin',row.status,'returned',session,reason,row.paymentReference);
       return orderView(returned!);
     });
   }
 
-  private async transition(id: string, action: Action, actor: string, customerId?: string, payment?: VerifiedPayment) {
+  private async transition(id: string, action: Action, actor: string, customerId?: string, payment?: VerifiedPayment,
+    customerRole: 'customer' | 'admin' = 'customer', reason?:string) {
     const result = await this.transaction(async session => {
       const owner = { _id: id, ...(customerId && { customerId }) };
       const row = await this.rows.findOne(owner,{ session });
@@ -174,7 +227,8 @@ export class Orders {
       if (row.status === 'awaiting_payment') {
         const expired = await update({ status: 'expired', paymentStatus: 'expired', reservation: { ...row.reservation,state:'released' } },
           { $expr: overdue });
-        if (expired) { await this.inventory(row,'release',actor,session); return expired; }
+        if (expired) { const role=action === 'expire' ? 'system' : action === 'verified_payment' ? 'payment-provider' : customerId ? customerRole : 'admin';
+          await this.inventory(row,'release',actor,role,'expiry',session); await this.history(id,'expired',actor,role,row.status,'expired',session,'expiry'); return expired; }
       }
       if (action === 'expire') return row;
       if (action === 'verified_payment') {
@@ -185,25 +239,40 @@ export class Orders {
         const paid = await update({ status:'confirmed', paymentStatus:'paid', confirmedAt:now, paymentReference:payment.reference,
           reservation:{ state:'consumed', expiresAt:null } }, { $expr:{ $gt:['$reservation.expiresAt','$$NOW'] } });
         if (!paid) throw conflict('Payment arrived after the reservation deadline.');
-        await this.inventory(row,'consume',actor,session);
+        await this.inventory(row,'consume',actor,'payment-provider','payment captured',session);
+        await this.history(id,'verified_payment',actor,'payment-provider',row.status,'confirmed',session,undefined,payment.reference);
         return paid;
       }
       if (action === 'cancel') {
         if (row.status === 'cancelled') return row;
         if (!['awaiting_payment','confirmed','processing'].includes(row.status)) throw conflict('Order cannot be cancelled.');
-        await this.inventory(row,row.reservation.state === 'consumed' ? 'return' : 'release',actor,session);
-        await queueRefund(this.db,row,session);
-        return (await update({ status:'cancelled', cancelledAt:now, paymentStatus:row.paymentStatus === 'paid' ? 'paid' : 'cancelled',
+        if (customerRole === 'admin' && !customerId && row.paymentStatus === 'paid') {
+          const binding=await this.db.collection<{_id:string}>('razorpayOrders').findOne({_id:id},{session});
+          const attempt=row.paymentReference && await this.db.collection<{_id:string;shopOrderId:string;providerStatus:string}>('razorpayPayments')
+            .findOne({_id:row.paymentReference,shopOrderId:id,providerStatus:'captured'},{session});
+          const refund=await this.db.collection<{_id:string;paymentId:string;amount:number}>('razorpayRefunds').findOne({_id:id},{session});
+          if (row.paymentMethod !== 'online' || !row.paymentReference || !binding || !attempt ||
+            (refund && (refund.paymentId!==row.paymentReference || refund.amount!==row.totalMinor)))
+            throw conflict('Paid order requires manual refund reconciliation.');
+        }
+        await this.inventory(row,row.reservation.state === 'consumed' ? 'return' : 'release',actor,customerRole,'cancellation',session);
+        await queueRefund(this.db,row,session,actor,customerRole);
+        const cancelled=(await update({ status:'cancelled', cancelledAt:now, paymentStatus:row.paymentStatus === 'paid' ? 'paid' : 'cancelled',
           reservation:{ ...row.reservation, state:'released' } }))!;
+        await this.history(id,'cancelled',actor,customerRole,row.status,'cancelled',session,reason,row.paymentReference);
+        return cancelled;
       }
       const from: Record<typeof action, Status> = { processing:'confirmed', shipped:'processing', delivered:'shipped' };
       if (row.status === action) return row;
       if (row.status !== from[action]) throw conflict('Invalid fulfilment transition.');
+      if (!['paid','cash_collected'].includes(row.paymentStatus)) throw conflict('Order is not paid.');
       if (action === 'shipped') {
-        if (row.reservation.state === 'active') await this.inventory(row,'consume',actor,session);
-        return (await update({ status:action, shippedAt:now, reservation:{ state:'consumed',expiresAt:null } }))!;
+        if (row.reservation.state === 'active') await this.inventory(row,'consume',actor,'admin','shipment',session);
+        const shipped=(await update({ status:action, shippedAt:now, reservation:{ state:'consumed',expiresAt:null } }))!;
+        await this.history(id,action,actor,'admin',row.status,action,session); return shipped;
       }
-      return (await update({ status:action, ...(action === 'delivered' && { deliveredAt:now }) }))!;
+      const changed=(await update({ status:action, ...(action === 'processing' && {processingAt:now}), ...(action === 'delivered' && { deliveredAt:now }) }))!;
+      await this.history(id,action,actor,'admin',row.status,action,session); return changed;
     });
     if (result.status === 'expired' && action !== 'expire') throw conflict('Reservation expired.');
     return result;

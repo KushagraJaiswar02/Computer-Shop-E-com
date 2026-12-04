@@ -1,4 +1,6 @@
 import { Payments } from './payments/service.js';
+import { AdminPaymentReads } from './payments/admin.js';
+import { adminPayments } from './payments/adminRoutes.js';
 import { preparePayments } from './payments/records.js';
 import { createRazorpayService } from './payments/razorpay.js';
 import { createRateLimiter, networkKey } from './auth/rateLimit.js';
@@ -81,6 +83,7 @@ export async function createApp(env: Environment, connection: Connection, connec
   app.use('/api/checkout', checkoutRouter(orders, authenticate,paymentLimit,payments));
   app.use('/api/orders', orderRouter(orders, authenticate,false,paymentLimit,payments));
   app.use('/api/admin/orders', orderRouter(orders, authenticate,true,paymentLimit,payments));
+  app.use('/api/admin', adminPayments(new AdminPaymentReads(connection.db!), authenticate));
   app.use('/api/cart', cartRouter(new Carts(connection.db!), requireAuth(env.SESSION_SECRET, options.name, options.cookie)));
   app.use('/api/admin', adminCatalog(catalog, requireAuth(env.SESSION_SECRET, options.name, options.cookie)));
   app.use('/api', publicCatalog(catalog));

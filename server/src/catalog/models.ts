@@ -9,6 +9,8 @@ export type ProductRow = Omit<ProductInput, 'slug'> & {
 export type AuditRow = {
   _id: string; actorId: string; action: string; target: string; at: Date; fields?: string[];
   delta?: number; reason?: string; stock?: number;
+  sku?: string; actorRole?: string; orderId?: string; reservedDelta?: number;
+  previousAvailable?: number; newAvailable?: number; previousReserved?: number; newReserved?: number;
 };
 
 export async function prepareCatalog(db: Db) {

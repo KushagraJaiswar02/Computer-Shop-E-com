@@ -25,6 +25,12 @@ Eligible pre-shipment cancellations restore units and queue the full refund in o
 
 ## Endpoints and records
 
+The admin Payments and Refunds pages use read-only `GET /api/admin/payments`, `GET /api/admin/payments/:orderId`, `GET /api/admin/refunds` and `GET /api/admin/payment-exceptions`. Lists use bounded pages, optional status and UTC-date filters, and server-side sorting. A payment row represents an existing Razorpay order binding and, when present, one recorded attempt. A binding without an attempt appears as pending. Orphan attempts and refunds are surfaced through the exception view. Payment detail shows up to 100 attempts and 100 normalized webhook receipts. It excludes signatures, payloads and event digests.
+
+The exceptions view compares stored records without calling Razorpay or changing state. Missing associations and amount, currency or provider-order conflicts are reported as recorded mismatches. Processing, reconciliation and unfinished refunds require investigation and may be transient. This view is not a complete ledger audit: it cannot establish provider-side state, verify webhook delivery, identify all duplicate references when database uniqueness constraints are absent, or detect every order with no recorded payment. Pending, requested and failed refunds require follow-up. Provider acceptance is not proof of a processed refund.
+
+No standalone admin refund endpoint is provided. Eligible pre-shipment cancellations queue the existing full-refund process through the confirmed order cancellation action, which also handles inventory. The existing sellable-return workflow is separate. Failed or uncertain provider outcomes must be investigated; the admin pages never mark a refund processed or reset a failed refund.
+
 - Checkout preview advertises availability. Checkout returns the committed order and available provider parameters. Authenticated POSTs to `/api/orders/:id/payment` and `/api/orders/:id/payment/verify` resume payment and verify a Checkout response. Customer order detail includes payment and refund status.
 - The public POST receiver at `/api/webhooks/razorpay` precedes JSON parsing. All customer payment writes use session authentication, owner scope, CSRF, origin validation and quotas.
 - The staff Orders page uses `GET /api/admin/orders` and `GET /api/admin/orders/:id` for live orders, provider references, recent attempts, refund status, and timestamps. Other admin widgets can still use demonstration data.

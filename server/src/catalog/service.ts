@@ -93,9 +93,14 @@ export class Catalog {
     const ids = new Set(rows.flatMap(p => p.subcategoryId ? [p.categoryId,p.subcategoryId] : [p.categoryId]));
     const categories = await this.categories.find({ _id: { $in: [...ids] } }, { projection: { name: 1 } }).toArray();
     const names = new Map(categories.map(c => [c._id,c.name]));
+    const movementTimes = admin && rows.length ? await this.audit.aggregate<{_id:string; at:Date}>([
+      { $match: { target: { $in: rows.map(row => row._id) }, action: { $in: ['stock.adjust','order.reserve','order.consume','order.release','order.return'] } } },
+      { $sort: { at: -1, _id: -1 } }, { $group: { _id: '$target', at: { $first: '$at' } } },
+    ], { maxTimeMS: 3000 }).toArray() : [];
+    const inventoryUpdated = new Map(movementTimes.map(row => [row._id, row.at]));
     return rows.map(row => {
       const product = publicProduct(row, names);
-      return admin ? { ...product, reserved: row.reserved ?? 0, updatedAt: row.updatedAt.toISOString(), published: row.published, archived: row.archived, allowBackorder: row.allowBackorder } : product;
+      return admin ? { ...product, reserved: row.reserved ?? 0, inventoryUpdatedAt: inventoryUpdated.get(row._id)?.toISOString() ?? null, updatedAt: row.updatedAt.toISOString(), published: row.published, archived: row.archived, allowBackorder: row.allowBackorder } : product;
     });
   }
 
@@ -113,6 +118,7 @@ export class Catalog {
     if (admin && query.stock === 'in') filter.stock = { $gt: 0 };
     if (admin && query.stock === 'low') filter.stock = { $gt: 0, $lt: 5 };
     if (admin && query.stock === 'out') filter.stock = 0;
+    if (admin && query.stock === 'attention') filter.stock = { $lt: 5 };
     if (query.category) filter.categoryId = query.category;
     if (query.subcategory) filter.subcategoryId = query.subcategory;
     if (query.brand) filter.brandId = { $in: query.brand };
@@ -132,7 +138,8 @@ export class Catalog {
     }
     if (conditions.length) filter.$and = conditions;
     const sorts: Record<Listing['sort'], Sort> = { featured: { isFeatured: -1 }, newest: { createdAt: -1 },
-      'price-asc': { priceMinor: 1 }, 'price-desc': { priceMinor: -1 }, discount: { discountPercent: -1 } };
+      'price-asc': { priceMinor: 1 }, 'price-desc': { priceMinor: -1 }, discount: { discountPercent: -1 },
+      'stock-asc': { stock: 1 }, 'stock-desc': { stock: -1 } };
     const [rows, total] = await Promise.all([
       this.products.find(filter, { maxTimeMS: 3000 }).sort({ ...sorts[query.sort] as Record<string,1|-1>, _id: 1 })
         .skip((query.page - 1) * query.limit).limit(query.limit).toArray(),
@@ -196,8 +203,23 @@ export class Catalog {
         throw new ApiError(409, 'Stock adjustment exceeds available range');
       }
       await this.audit.insertOne({ _id: key, actorId: actor, action: 'stock.adjust', target: id,
-        at: new Date(), delta, reason, stock: row.stock }, { session });
+        actorRole: 'admin', sku: row.sku, at: new Date(), delta, reservedDelta: 0, reason, stock: row.stock,
+        previousAvailable: row.stock - delta, newAvailable: row.stock, previousReserved: row.reserved ?? 0, newReserved: row.reserved ?? 0 }, { session });
       return { stock: row.stock, adjustmentId };
     });
+  }
+
+  async stockHistory(id: string, page: number, limit: number) {
+    if (!await this.products.findOne({ _id: id }, { projection: { _id: 1 } })) throw missing();
+    const filter = { target: id, action: { $in: ['stock.adjust','order.reserve','order.consume','order.release','order.return'] } };
+    const [events, total] = await Promise.all([
+      this.audit.find(filter, { maxTimeMS: 3000 }).sort({ at: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).toArray(),
+      this.audit.countDocuments(filter, { maxTimeMS: 3000 }),
+    ]);
+    return { events: events.map(e => ({ id: e._id, productId: e.target, sku: e.sku ?? null, action: e.action,
+      delta: e.delta ?? null, reservedDelta: e.reservedDelta ?? null, reason: e.reason ?? null, actorId: e.actorId,
+      actorRole: e.actorRole ?? null, orderId: e.orderId ?? null, at: e.at,
+      previousAvailable: e.previousAvailable ?? null, newAvailable: e.newAvailable ?? null,
+      previousReserved: e.previousReserved ?? null, newReserved: e.newReserved ?? null })), total, page, limit };
   }
 }

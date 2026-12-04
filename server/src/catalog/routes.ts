@@ -3,7 +3,7 @@ import { ApiError } from '../auth/service.js';
 import { requireCsrf } from '../auth/security.js';
 import { emptyBody } from '../auth/validation.js';
 import { Catalog } from './service.js';
-import { createProduct, editProduct, createCategory, editCategory, publish, listing, adminListing, slug, stockAdjustment } from './validation.js';
+import { createProduct, editProduct, createCategory, editCategory, publish, listing, adminListing, slug, stockAdjustment, inventoryHistoryQuery } from './validation.js';
 
 export function publicCatalog(catalog: Catalog) {
   const api = Router();
@@ -31,6 +31,10 @@ export function adminCatalog(catalog: Catalog, authenticate: RequestHandler) {
     return requireCsrf(req, res, next);
   });
   api.get('/products', async (req, res) => { res.json(await catalog.list(adminListing.parse(req.query), true)); });
+  api.get('/products/:slug/stock/history', async (req, res) => {
+    const { page, limit } = inventoryHistoryQuery.parse(req.query);
+    res.json(await catalog.stockHistory(slug.parse(req.params.slug), page, limit));
+  });
   api.get('/products/:slug', async (req, res) => {
     emptyBody.parse(req.query);
     res.json({ product: await catalog.product(slug.parse(req.params.slug), true) });

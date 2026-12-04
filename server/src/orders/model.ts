@@ -20,7 +20,7 @@ export type Order = Omit<Checkout,'quoteFingerprint'> & {
   status: Status; paymentStatus: 'pending' | 'paid' | 'cash_collected' | 'cancelled' | 'expired';
   reservation: { state: 'active' | 'released' | 'consumed'; expiresAt: Date | null };
   items: Line[]; currency: 'INR'; subtotalMinor: number; totalMinor: number; createdAt: Date; updatedAt: Date;
-  confirmedAt?: Date; cancelledAt?: Date; shippedAt?: Date; deliveredAt?: Date; cashCollectedAt?: Date;
+  confirmedAt?: Date; processingAt?: Date; cancelledAt?: Date; shippedAt?: Date; deliveredAt?: Date; cashCollectedAt?: Date;
   paymentReference?: string; returnedAt?: Date; returnReason?: 'refused_delivery' | 'customer_return';
 };
 export async function prepareOrders(db: Db) {
@@ -43,7 +43,7 @@ export async function prepareOrders(db: Db) {
         unitPriceMinor:money, lineTotalMinor:money } } },
   };
   const validator = { $jsonSchema:{ bsonType:'object', required:Object.keys(properties), additionalProperties:false,
-    properties:{ ...properties, confirmedAt:date, cancelledAt:date, shippedAt:date, deliveredAt:date,
+    properties:{ ...properties, confirmedAt:date, processingAt:date, cancelledAt:date, shippedAt:date, deliveredAt:date,
       cashCollectedAt:date, paymentReference:string, returnedAt:date, returnReason:{ enum:['refused_delivery','customer_return'] } } } };
   try { await db.createCollection('orders',{ validator }); }
   catch(error) {
@@ -57,6 +57,10 @@ export async function prepareOrders(db: Db) {
   await rows.createIndex({ customerId: 1, createdAt: -1, _id: -1 });
   await rows.createIndex({ createdAt: -1, _id: -1 });
   await rows.createIndex({ paymentReference: 1 }, { unique: true, sparse: true });
+  await rows.createIndex({ status: 1, createdAt: -1, _id: -1 });
+  await rows.createIndex({ paymentStatus: 1, createdAt: -1, _id: -1 });
+  await rows.createIndex({ totalMinor: 1, _id: 1 });
+  await db.collection('orderHistory').createIndex({ orderId: 1, at: -1, _id: -1 });
 }
 export function orderView(row: Order) {
   return { id: row._id, status: row.status, paymentMethod: row.paymentMethod, paymentStatus: row.paymentStatus,
@@ -64,7 +68,7 @@ export function orderView(row: Order) {
     items: row.items.map(({ productId, sku, name, quantity, unitPriceMinor, lineTotalMinor }) =>
       ({ productId, sku, name, quantity, unitPriceMinor, lineTotalMinor })),
     shippingAddress: address.parse(row.shippingAddress), subtotalMinor: row.subtotalMinor, totalMinor: row.totalMinor,
-    createdAt: row.createdAt, updatedAt: row.updatedAt, confirmedAt: row.confirmedAt,
+    createdAt: row.createdAt, updatedAt: row.updatedAt, confirmedAt: row.confirmedAt, processingAt: row.processingAt,
     shippedAt: row.shippedAt, deliveredAt: row.deliveredAt, cancelledAt: row.cancelledAt, cashCollectedAt: row.cashCollectedAt,
     returnedAt: row.returnedAt, returnReason: row.returnReason };
 }

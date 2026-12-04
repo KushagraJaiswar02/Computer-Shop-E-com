@@ -64,9 +64,11 @@ const listingFields = {
 const validPriceRange = (v: { minPrice?: number; maxPrice?: number }) => v.minPrice === undefined || v.maxPrice === undefined || v.minPrice <= v.maxPrice;
 export const listing = z.strictObject(listingFields).refine(validPriceRange);
 export const adminListing = z.strictObject({ ...listingFields,
+  sort: z.enum(['featured','price-asc','price-desc','newest','discount','stock-asc','stock-desc']).default('featured'),
   publication: z.enum(['published','draft','archived']).optional(),
-  stock: z.enum(['in','low','out']).optional(),
+  stock: z.enum(['in','low','out','attention']).optional(),
 }).refine(validPriceRange);
+export const inventoryHistoryQuery = z.strictObject({ page: pageNumber.default(1), limit: pageNumber.pipe(z.number().max(100)).default(20) });
 export type CategoryInput = z.infer<typeof createCategory>;
 export type ProductInput = z.infer<typeof createProduct>;
 export type Listing = z.infer<typeof adminListing>;

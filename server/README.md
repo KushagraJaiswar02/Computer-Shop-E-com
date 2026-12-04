@@ -68,6 +68,12 @@ For CI and release verification, set MONGODB_TEST_PORT to the primary port of a 
 
 ## Catalogue and inventory
 
+### Admin order operations
+
+`GET /api/admin/orders` supports server-side `q`, `status`, `paymentStatus`, `from`, `to`, `sort`, `page` and `limit`. Date filters are inclusive UTC calendar dates. Customer email comes from the current account record; purchased items and delivery addresses come from the order snapshot. Email or account data may be unavailable for historical records. Search uses bounded queries and can reject overly broad email matches.
+
+Admin order detail includes payment attempts and refund state. `GET /api/admin/orders/:id/history` provides paginated order and refund transition events. New events are committed with the associated transactional order or refund change; historical orders are not backfilled. Admins can PATCH `/:id/status` only through the existing fulfilment state machine and can POST `/:id/cancel` with a reason for pre-shipment orders. Paid admin cancellation requires a matching captured Razorpay attempt and queues the existing full-refund workflow. A queued or pending refund is not a processed refund. Shipped and delivered orders follow the separate sellable-return workflow.
+
 ### Development seed data
 
 Use only the checked-in local `server/.env` configured with `NODE_ENV=development` and the explicit `compshop_dev` database. Run `pnpm --filter @compshop/server seed:dev` to import the storefront categories if needed, insert 20 DEV-prefixed sample products, and create two new customer accounts through the existing Argon2id registration service. Existing DEV products retain their stock and creation time on reruns. Other products and every existing user are left untouched.
@@ -138,6 +144,8 @@ Editable product fields are name, sku, brandId, brandName, categoryId, subcatego
 Each admin mutation and its audit event commit in the same transaction. Audit records contain actor, action, target, time, changed field names and stock movement details, as applicable. Product assignments write the referenced category rows in the transaction so a simultaneous category deletion conflicts and retries. Archived products retain their SKU and category references.
 
 The admin product list additionally accepts `publication=published|draft|archived` and `stock=in|low|out`. Low stock means one through four available units. Admin product responses include reserved units and `updatedAt`. A product PATCH may include `expectedUpdatedAt` from a previous admin read; the server returns 409 if the product has changed. Creation starts as an unpublished product with zero stock. The admin UI uses the existing idempotent stock adjustment and publication endpoints for requested initial stock and publication, and reports partial completion if either later step fails. Archived products cannot currently be restored through the API.
+
+The admin inventory pages use the catalogue list and `POST /api/admin/products/:slug/stock`. They support `stock=attention` for available stock below five and `sort=stock-asc|stock-desc`. `GET /api/admin/products/:slug/stock/history?page=1&limit=20` returns a bounded list of inventory movements. New adjustments and order movements record available and reserved balances before and after the change in the same transaction as the inventory update. Older audit records may lack these fields and are returned with null values. `inventoryUpdatedAt` is the time of the latest recorded movement, or null when no movement was recorded. The low-stock threshold is the existing fixed rule of fewer than five available units; there is no per-product threshold configuration.
 
 Stock changes use a bounded conditional increment, from zero through one million units. The UUID adjustmentId makes a retry return the original committed result. Use a new UUID for a new movement. Reasons are delivery, correction, damage or return. Reusing an identifier with a different request or exceeding the stock bounds returns 409. An audit-write failure rolls back the stock change. Reuse this service for future inventory operations. Product metadata updates never set stock directly.
 

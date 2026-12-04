@@ -71,7 +71,7 @@ test('Razorpay lifecycle against a replica set',liveOptions,async t=>{
     assert.equal((await service.summary(b.id,false)).status,'paid');
     const foreign=await buy(),other=await service.start(foreign.id,foreign.owner);
     await assert.rejects(service.verify(foreign.id,foreign.owner,callback({...p,order_id:other.order_id})),{status:409});
-    await Promise.all([orders.cancel(b.id,b.owner),orders.cancel(b.id,b.owner)]);
+    await Promise.all([orders.adminCancel(b.id,'admin','Customer requested cancellation'),orders.adminCancel(b.id,'admin','Customer requested cancellation')]);
     assert.deepEqual(await stock(b.sku),[1,0]);assert.equal(await db.collection('razorpayRefunds').countDocuments({_id:b.id}),1);
     const r={id:'rfnd_Test',payment_id:p.id,amount:p.amount,currency:'INR',status:'processed'};
     let requests=0;
@@ -89,6 +89,10 @@ test('Razorpay lifecycle against a replica set',liveOptions,async t=>{
     assert.equal((await service.summary(b.id,false)).refundStatus,'failed');
     await deliver(body(r,'refund'));await deliver(body({...r,status:'pending'},'refund','created'));
     assert.equal((await service.summary(b.id,false)).refundStatus,'processed');
+    const history=await db.collection('orderHistory').find({orderId:b.id}).toArray();
+    assert.equal(history.filter(event=>event.action==='cancelled').length,1);
+    assert.equal(history.filter(event=>event.action==='refund_requested').length,1);
+    assert.equal(history.filter(event=>event.action==='refund_processed').length,1);
   });
   await t.test('raw HTTP signature, failed receipt retry, failure before expiry and late capture reconciliation',async()=>{
     const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding,'failed'),raw=body(p);

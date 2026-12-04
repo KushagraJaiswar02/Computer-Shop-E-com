@@ -124,9 +124,14 @@ export class Payments {
             providerStatus:'captured',amountMinor:event.amountMinor});
           if (attempt) {
             const now=new Date();
-            await this.refunds.updateOne({_id:attempt.shopOrderId},{$setOnInsert:{paymentId:attempt._id,
-              amount:event.amountMinor,status:'pending',providerRefundId:event.refundId,createdAt:now,updatedAt:now,nextAttempt:now}},
-              {upsert:true});
+            await this.db.client.withSession(session=>session.withTransaction(async()=>{
+              const result=await this.refunds.updateOne({_id:attempt.shopOrderId},{$setOnInsert:{paymentId:attempt._id,
+                amount:event.amountMinor,status:'pending',providerRefundId:event.refundId,createdAt:now,updatedAt:now,nextAttempt:now}},
+                {upsert:true,session});
+              if (result.upsertedCount) await this.db.collection('orderHistory').insertOne({orderId:attempt.shopOrderId,
+                action:'refund_pending',actorId:'razorpay',actorRole:'payment-provider',previous:null,next:'pending',
+                paymentId:attempt._id,refundId:event.refundId,at:now},{session});
+            },{readPreference:'primary',readConcern:{level:'snapshot'},writeConcern:{w:'majority',journal:true}}));
             job=await this.refunds.findOne({paymentId:attempt._id});
           }
         }
@@ -153,10 +158,17 @@ export class Payments {
   private async applyRefund(job:Refund,id:string,paymentId:string,amount:number,status:'pending'|'processed'|'failed') {
     if (job.paymentId!==paymentId || job.amount!==amount || (job.providerRefundId && job.providerRefundId!==id))
       throw new ApiError(409,'Refund requires reconciliation');
-    const now=new Date();
-    await this.refunds.updateOne({_id:job._id,$or:[{providerRefundId:id},{providerRefundId:{$exists:false}}],
-      status:{$in:status==='processed'?['requested','pending','failed']:['requested','pending']}},
-      {$set:{status,providerRefundId:id,updatedAt:now,nextAttempt:new Date(+now+60000)}});
+    await this.db.client.withSession(session=>session.withTransaction(async()=>{
+      const current=await this.refunds.findOne({_id:job._id},{session});
+      if (!current || (current.providerRefundId && current.providerRefundId!==id)) throw new ApiError(409,'Refund requires reconciliation');
+      const now=new Date();
+      const result=await this.refunds.updateOne({_id:job._id,$or:[{providerRefundId:id},{providerRefundId:{$exists:false}}],
+        status:{$in:status==='processed'?['requested','pending','failed']:['requested','pending']}},
+        {$set:{status,providerRefundId:id,updatedAt:now,nextAttempt:new Date(+now+60000)}},{session});
+      if (result.matchedCount && current.status!==status) await this.db.collection('orderHistory').insertOne({orderId:job._id,
+        action:'refund_'+status,actorId:'razorpay',actorRole:'payment-provider',previous:current.status,next:status,
+        paymentId,refundId:id,at:now},{session});
+    },{readPreference:'primary',readConcern:{level:'snapshot'},writeConcern:{w:'majority',journal:true}}));
   }
   async sweep() {
     const now=new Date();

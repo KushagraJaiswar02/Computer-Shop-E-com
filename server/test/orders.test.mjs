@@ -35,6 +35,24 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     return {owner,id,order};
   };
   const verify = order => orders.acceptVerifiedPayment({orderId:order.id,amountMinor:order.totalMinor,reference:randomUUID(),currency:'INR'});
+  await t.test('admin filtering, fulfilment history and cancellation use authoritative orders',async()=>{
+    const {owner,id,order}=await newOnline();
+    const query={page:1,limit:1,sort:'date-desc',q:order.id};
+    assert.equal((await orders.adminList(query)).orders[0].id,order.id);
+    assert.equal((await orders.adminList({...query,status:'delivered'})).total,0);
+    assert.equal((await orders.adminList({...query,paymentStatus:'pending'})).total,1);
+    assert.equal((await orders.adminList({...query,from:'2000-01-01',to:'2000-01-02'})).total,0);
+    assert.equal((await orders.adminList({...query,q:'.*'})).total,0);
+    const cancelled=await orders.adminCancel(order.id,'staff-1','Customer requested cancellation');
+    assert.equal(cancelled.status,'cancelled');
+    await orders.adminCancel(order.id,'staff-1','Customer requested cancellation');
+    assert.deepEqual(await balances(id),[2,0]);
+    const details=await orders.adminDetails(order.id);
+    assert.equal(details.customer.id,owner);
+    assert.deepEqual(details.history.map(event=>event.action).sort(),['cancelled','created']);
+    assert.equal(details.history.find(event=>event.action==='cancelled').actorId,'staff-1');
+    await assert.rejects(orders.fulfil(order.id,'processing','staff-1'),{status:409});
+  });
   await t.test('online is the only accepted checkout method',async()=>{
     const valid={checkoutRequestId:randomUUID(),quoteFingerprint:'0'.repeat(64),paymentMethod:'online',shippingAddress:address};
     assert.equal(checkoutInput.safeParse(valid).success,true);
@@ -83,6 +101,9 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     assert.equal(pair.filter(r=>r.created).length,1);
     const {order}=pair[0],id=order.id;
     assert.deepEqual(await balances(a),[8,2]);assert.deepEqual(await balances(b),[9,1]);
+    const reservationAudit=await audit.findOne({orderId:id,target:a,action:'order.reserve'});
+    assert.deepEqual([reservationAudit.previousAvailable,reservationAudit.newAvailable,reservationAudit.previousReserved,reservationAudit.newReserved],[10,8,0,2]);
+    assert.equal(reservationAudit.actorRole,'customer');
     assert.equal(order.totalMinor,37035);assert.ok(order.expiresAt);assert.equal(order.status,'awaiting_payment');assert.equal(order.paymentStatus,'pending');
     assert.equal((await orders.checkout(alice,request)).order.id,id);
     await assert.rejects(orders.checkout(alice,{...request,paymentMethod:'cod'}),{status:400});
@@ -96,10 +117,15 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     await assert.rejects(orders.fulfil(id,'processing','admin'),{status:409});
     const payment={orderId:id,amountMinor:order.totalMinor,reference:randomUUID(),currency:'INR'};
     await orders.acceptVerifiedPayment(payment);
+    const consumedAudit=await audit.findOne({orderId:id,target:a,action:'order.consume'});
+    assert.deepEqual([consumedAudit.previousAvailable,consumedAudit.newAvailable,consumedAudit.previousReserved,consumedAudit.newReserved],[8,8,2,0]);
+    assert.equal(consumedAudit.actorRole,'payment-provider');
     await orders.fulfil(id,'processing','admin');assert.deepEqual(await balances(a),[8,0]);
     await orders.fulfil(id,'shipped','admin');assert.deepEqual(await balances(a),[8,0]);
     await assert.rejects(orders.cancel(id,alice),{status:409});
     assert.equal((await orders.fulfil(id,'delivered','admin')).paymentStatus,'paid');
+    const history=await orders.adminDetails(id);
+    assert.deepEqual(history.history.map(event=>event.action).sort(),['created','delivered','processing','shipped','verified_payment']);
     assert.equal(await audit.countDocuments({orderId:id}),4);
     await Promise.all([orders.receiveReturn(id,'customer_return','admin'),orders.receiveReturn(id,'customer_return','admin')]);
     const returned=await orders.detail(id,alice);
@@ -132,6 +158,9 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     await Promise.all([orders.cancel(order.id,owner),orders.cancel(order.id,owner)]);
     assert.deepEqual(await balances(id),[999999,0]);
     assert.equal(await audit.countDocuments({orderId:order.id,action:'order.return'}),1);
+    const returned=await audit.findOne({orderId:order.id,action:'order.return'});
+    assert.deepEqual([returned.previousAvailable,returned.newAvailable,returned.previousReserved,returned.newReserved],[999994,999999,0,0]);
+    assert.equal(returned.reason,'cancellation');
   });
   await t.test('admin removal races checkout for the final available unit',async()=>{
     const owner=customer(),id=await product(1);
@@ -190,6 +219,9 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     await orders.expire(order.id);
     assert.deepEqual(await balances(id),[2,0]);assert.equal((await orders.detail(order.id,owner)).paymentStatus,'expired');
     assert.equal(await audit.countDocuments({orderId:order.id,action:'order.release'}),1);
+    const release=await audit.findOne({orderId:order.id,action:'order.release'});
+    assert.deepEqual([release.previousAvailable,release.newAvailable,release.previousReserved,release.newReserved],[1,2,1,0]);
+    assert.equal(release.reason,'expiry');
   });
   await t.test('verified payment and expiry cannot both win',async()=>{
     for(const expired of [true,false]){

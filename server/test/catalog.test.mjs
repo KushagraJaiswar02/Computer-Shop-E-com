@@ -7,6 +7,8 @@ import { Collection } from 'mongodb';
 import { createApp } from '../dist/app.js';
 import { User } from '../dist/models/User.js';
 import { importStorefrontCategories } from '../dist/catalog/seed.js';
+import { Carts } from '../dist/cart/service.js';
+import { Orders } from '../dist/orders/service.js';
 import { liveDatabase, liveOptions } from './live-database.mjs';
 
 test('catalogue and inventory HTTP contracts', liveOptions, async t => {
@@ -57,6 +59,16 @@ test('catalogue and inventory HTTP contracts', liveOptions, async t => {
   });
 
   await t.test('all admin writes require live admin role, trusted origin and CSRF', async () => {
+    assert.equal((await guest('/admin/orders')).status,401);
+    assert.equal((await customer('/admin/orders')).status,403);
+    assert.equal((await admin('/admin/orders')).status,200);
+    const orderAction='/admin/orders/00000000-0000-4000-8000-000000000000/cancel';
+    assert.equal((await guest(orderAction,'POST',{reason:'test'})).status,401);
+    assert.equal((await customer(orderAction,'POST',{reason:'test'})).status,403);
+    assert.equal((await admin(orderAction,'POST',{reason:'test'},{'X-CSRF-Token':''})).status,403);
+    assert.equal((await admin(orderAction,'POST',{reason:'test'},{Origin:'https://wrong.example.test'})).status,403);
+    assert.equal((await admin('/admin/orders?from=2024-02-30')).status,400);
+    assert.equal((await admin('/admin/orders?from=2025-02-01&to=2025-01-01')).status,400);
     for (const [path, method] of [[root,'POST'],[root+'/studio-gpu','PATCH'],[root+'/studio-gpu','DELETE'],
       [root+'/studio-gpu/publication','PATCH'],[root+'/studio-gpu/stock','POST'],['/admin/categories','POST'],
       ['/admin/categories/laptops','PATCH'],['/admin/categories/laptops','DELETE']]) {
@@ -123,6 +135,15 @@ test('catalogue and inventory HTTP contracts', liveOptions, async t => {
     const delivery = stock(1);
     assert.equal((await admin(path,'POST',delivery)).data.stock,1);
     assert.equal((await admin(path,'POST',delivery)).data.stock,1);
+    const historyPath = root+'/studio-gpu/stock/history';
+    assert.equal((await guest(historyPath)).status,401);
+    assert.equal((await customer(historyPath)).status,403);
+    const history = (await admin(historyPath)).data;
+    assert.equal(history.total,1);
+    assert.deepEqual([history.events[0].previousAvailable,history.events[0].newAvailable,history.events[0].previousReserved,history.events[0].newReserved],[0,1,0,0]);
+    assert.equal(history.events[0].actorRole,'admin');
+    assert.equal(history.events[0].sku,'TEST-GPU');
+    assert.equal((await admin(path,'POST',{adjustmentId:randomUUID(),delta:1})).status,400);
     assert.equal((await admin(path,'POST',{ ...delivery,delta:2 })).status,409);
     const results = await Promise.all([admin(path,'POST',stock(-1)),admin(path,'POST',stock(-1))]);
     assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
@@ -130,6 +151,12 @@ test('catalogue and inventory HTTP contracts', liveOptions, async t => {
     const pair = stock(2);
     const replay = await Promise.all([admin(path,'POST',pair),admin(path,'POST',pair)]);
     assert(replay.every(r => r.status===200 && r.data.stock===2));
+    assert.equal((await admin(root+'?stock=low&sort=stock-asc&limit=1')).data.products[0].stock,2);
+    assert.equal((await admin(root+'?stock=out&sort=stock-desc&limit=1')).data.products[0].stock,0);
+    assert.equal((await admin(root+'?stock=attention&limit=1&page=2')).data.products.length,1);
+    const historyPage=(await admin(root+'/studio-gpu/stock/history?limit=1&page=2')).data;
+    assert.equal(historyPage.events.length,1);
+    assert.equal(historyPage.total,3);
     assert.equal((await guest('/products?inStock=true')).data.total,1);
     const events = connection.db.collection('catalogAudit');
     assert.equal(await events.countDocuments({ action:'stock.adjust', target:'studio-gpu' }),3);
@@ -140,6 +167,27 @@ test('catalogue and inventory HTTP contracts', liveOptions, async t => {
     });
     assert.equal((await admin(path,'POST',stock(-1))).status,500);
     assert.equal((await guest('/products/studio-gpu')).data.product.stock,2);
+  });
+
+  await t.test('admin order search, filters, history and cancellation use stored accounts', async () => {
+    const owner=(await User.findOne({email:'customer@example.test'})).id;
+    const carts=new Carts(connection.db), orders=new Orders(connection);
+    await carts.set(owner,'studio-gpu',1,true);
+    const preview=await orders.preview(owner);
+    const {order}=await orders.checkout(owner,{checkoutRequestId:randomUUID(),quoteFingerprint:preview.quoteFingerprint,paymentMethod:'online',
+      shippingAddress:{fullName:'Example Buyer',street:'Test Road',city:'Pune',state:'MH',postalCode:'411001',phone:'9123456789'}});
+    const found=await admin('/admin/orders?q=customer%40example.test&status=awaiting_payment&paymentStatus=pending&sort=total-asc&limit=1');
+    assert.equal(found.status,200);assert.equal(found.data.total,1);assert.equal(found.data.orders[0].id,order.id);
+    assert.equal(found.data.orders[0].customerEmail,'customer@example.test');
+    assert.equal((await admin('/admin/orders?q=Example%20Buyer')).data.total,1);
+    const details=await admin('/admin/orders/'+order.id);
+    assert.equal(details.data.order.items[0].sku,'TEST-GPU');
+    assert.equal(details.data.customer.email,'customer@example.test');
+    assert.equal((await admin('/admin/orders/'+order.id+'/cancel','POST',{reason:'Requested by customer'})).data.order.status,'cancelled');
+    assert.equal((await admin('/admin/orders/'+order.id+'/cancel','POST',{reason:'Requested by customer'})).status,200);
+    const history=await admin('/admin/orders/'+order.id+'/history?page=1&limit=1');
+    assert.equal(history.data.total,2);assert.equal(history.data.history.length,1);
+    assert.equal((await admin('/admin/orders/'+order.id+'/status','PATCH',{action:'processing'})).status,409);
   });
 
   await t.test('archiving preserves referenced products and prevents category deletion', async () => {

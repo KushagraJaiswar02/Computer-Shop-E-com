@@ -12,6 +12,7 @@ import './admin.css';
 export const adminNavigation = [
   { label: 'Dashboard', path: '/admin', icon: LayoutDashboard },
   { group: 'Products', label: 'All products', path: '/admin/products', icon: Package },
+  { label: 'Inventory', path: '/admin/inventory', icon: Boxes },
   { label: 'Categories', path: '/admin/categories', icon: ListTree },
   { label: 'Brands and series', path: '/admin/brands', icon: Tag },
   { label: 'Archive', path: '/admin/archive', icon: Archive },
@@ -21,6 +22,9 @@ export const adminNavigation = [
   { label: 'Deals', path: '/admin/deals', icon: CircleDollarSign },
   { label: 'Announcement bar', path: '/admin/announcement', icon: Megaphone },
   { group: 'Manage your shop', label: 'Orders', path: '/admin/orders', icon: ShoppingBag },
+  { label: 'Payments', path: '/admin/payments', icon: CircleDollarSign },
+  { label: 'Refunds', path: '/admin/refunds', icon: ArrowLeft },
+  { label: 'Payment exceptions', path: '/admin/payment-exceptions', icon: Bell },
   { label: 'Enquiries', path: '/admin/enquiries', icon: MessageSquare },
   { label: 'Customers', path: '/admin/customers', icon: Users, soon: true },
   { label: 'History', path: '/admin/history', icon: Clock },
@@ -41,7 +45,6 @@ export const AdminLayout: React.FC = () => {
   const current = adminNavigation.find(item => item.path === location.pathname);
   const title = current?.label || 'Admin panel';
   const group = location.pathname.match(/products|categories|brands|archive/) ? 'Products' : location.pathname.match(/homepage-builder|banners|featured|deals|announcement/) ? 'Storefront' : '';
-  const newOrders = store.orders.filter(order => ['Pending', 'Placed', 'Confirmed'].includes(order.status)).length;
   const openEnquiries = store.enquiries.filter(item => ['New', 'In Review'].includes(item.status)).length;
   useEffect(() => { setDrawer(false); setSearchOpen(false); if (userMenu.current) userMenu.current.open = false; window.scrollTo(0, 0); }, [location.pathname, location.search]);
   useEffect(() => { if (!mobile) setDrawer(false); }, [mobile]);
@@ -74,19 +77,17 @@ export const AdminLayout: React.FC = () => {
     return () => { document.body.style.overflow = old; document.removeEventListener('keydown', key); previous?.focus(); };
   }, [drawer]);
   const matches = (value: string) => query.trim() && value.toLowerCase().includes(query.trim().toLowerCase());
-  const orders = store.orders.filter(o => matches(`${o.orderNumber} ${o.shippingAddress.fullName} ${o.id}`));
   const enquiries = store.enquiries.filter(e => matches(`${e.customerName} ${e.email} ${e.message}`));
   if (mobile) return <div className="admin-app" style={{minHeight:'100dvh',display:'grid',placeItems:'center',padding:24,textAlign:'center'}}><div><h1>Best viewed on desktop</h1><p>The store administration workspace is designed for a larger screen.</p><Link to="/" className="au-link">Back to store</Link></div></div>;
-  const customers = Array.from(new Map(store.orders.map(order => [order.shippingAddress.fullName, order.shippingAddress])).values()).filter(address => matches(`${address.fullName} ${address.phone}`));
-  const total = orders.length + enquiries.length + customers.length;
+  const total = enquiries.length;
   return <div data-theme={adminTheme} className={`admin-app ${collapsed ? 'au-collapsed' : ''}`}>
     <AdminToastProvider>
       {drawer && <div className="au-drawer-backdrop" onClick={() => setDrawer(false)} />}
       <aside ref={sidebar} {...(mobile && !drawer ? { inert: '' } : {})} className={`au-sidebar ${drawer ? 'open' : ''}`} aria-label="Admin navigation" role={drawer ? 'dialog' : undefined} aria-modal={drawer ? true : undefined}>
         <Link to="/admin" className="au-brand"><img className="au-brand-mark" src={brandConfig.logoPath} alt={brandConfig.logoAlt} width={34} height={34} /><span className="au-brand-copy">{brandConfig.shopName}<small>Admin</small></span></Link>
         <nav>{adminNavigation.map(item => {
-          const count = item.path === '/admin/orders' ? newOrders : item.path === '/admin/enquiries' ? openEnquiries : 0;
-          return <React.Fragment key={item.path}>{item.group && <div className="au-nav-group">{item.group}</div>}{item.soon ? <button className="au-nav-item" disabled title={`${item.label} · coming soon`}><item.icon /><span className="au-nav-label">{item.label}</span><Badge>Soon</Badge></button> : <Link className={`au-nav-item ${location.pathname === item.path ? 'active' : ''}`} aria-current={location.pathname === item.path ? 'page' : undefined} to={item.path} title={collapsed ? `${item.label}${count ? ` (${count})` : ''}` : undefined}><item.icon /><span className="au-nav-label">{item.label}</span>{['/admin/orders', '/admin/enquiries'].includes(item.path) && <Badge title={item.path === '/admin/products' ? `${count} low-stock products` : item.path === '/admin/orders' ? `${count} new orders` : `${count} open enquiries`}>{count}</Badge>}</Link>}</React.Fragment>;
+          const count = item.path === '/admin/enquiries' ? openEnquiries : 0;
+          return <React.Fragment key={item.path}>{item.group && <div className="au-nav-group">{item.group}</div>}{item.soon ? <button className="au-nav-item" disabled title={`${item.label} · coming soon`}><item.icon /><span className="au-nav-label">{item.label}</span><Badge>Soon</Badge></button> : <Link className={`au-nav-item ${location.pathname === item.path ? 'active' : ''}`} aria-current={location.pathname === item.path ? 'page' : undefined} to={item.path} title={collapsed ? `${item.label}${count ? ` (${count})` : ''}` : undefined}><item.icon /><span className="au-nav-label">{item.label}</span>{item.path === '/admin/enquiries' && <Badge title={`${count} open enquiries`}>{count}</Badge>}</Link>}</React.Fragment>;
         })}</nav>
         <div className="au-sidebar-foot"><AdminButton className="au-collapse" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => { const next = !collapsed; setCollapsed(next); localStorage.setItem('compshop_admin_collapsed', String(next)); }}>{collapsed ? <ChevronRight size={17} /> : <><ChevronLeft size={17} /> Collapse sidebar</>}</AdminButton><AdminButton className="au-mobile-menu" onClick={() => setDrawer(false)}><X size={17} /> Close menu</AdminButton></div>
       </aside>
@@ -94,12 +95,10 @@ export const AdminLayout: React.FC = () => {
         <button className="au-button au-global-search" onClick={() => setSearchOpen(true)}><Search size={17} /><span>Search your shop</span><kbd className="au-badge">/</kbd></button>
         <Link to="/" className="au-link au-view-store">View store ↗</Link><AdminButton aria-label={`Switch to ${adminTheme === 'dark' ? 'light' : 'dark'} mode`} onClick={() => setAdminTheme(value => value === 'dark' ? 'light' : 'dark')}>{adminTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</AdminButton>
         <details ref={userMenu} className="au-user-menu"><summary className="au-button" aria-label="Your account"><UserRound size={17} /><span className="hidden lg:inline">{auth.user?.name.split(' ')[0] || 'Demo visitor'}</span></summary><div className="au-user-popover"><strong>{auth.user?.name || 'Public demo visitor'}</strong><p>{auth.user?.email || 'Changes are saved in this browser.'}</p><div className="au-stack"><Link className="au-link" to="/account">My account</Link>{auth.user ? <AdminButton onClick={async () => { try { await auth.logout(); navigate('/login'); } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not sign out.'); } }}>Sign out</AdminButton> : <Link className="au-link" to="/login?returnTo=%2Fadmin">Sign in</Link>}{error && <p role="alert">{error}</p>}</div></div></details>
-      </header><main className="au-content"><div className="au-page-tools"><div><Link to="/" className="au-link text-xs">← Back to store</Link><p className="au-demo-note">{location.pathname === '/admin/products' ? 'Products are saved to the shop catalogue.' : <>{adminConfig.DEMO_MODE && <strong>DEMO MODE</strong>}Changes are saved in this browser.</>}</p></div><AdminHelp /></div><Outlet /></main></div>
+      </header><main className="au-content"><div className="au-page-tools"><div><Link to="/" className="au-link text-xs">← Back to store</Link><p className="au-demo-note">{['/admin/orders','/admin/payments','/admin/refunds','/admin/payment-exceptions'].includes(location.pathname) ? 'Records are loaded from the shop database.' : location.pathname === '/admin/products' || location.pathname.startsWith('/admin/inventory') ? 'Changes are saved to the shop catalogue.' : <>{adminConfig.DEMO_MODE && <strong>DEMO MODE</strong>}Changes are saved in this browser.</>}</p></div><AdminHelp /></div><Outlet /></main></div>
       {searchOpen && <AdminModal title="Search your shop" onClose={() => setSearchOpen(false)}><label className="au-search"><Search size={17} /><input autoFocus aria-label="Global search" placeholder="Product, order, customer or enquiry…" value={query} onChange={event => setQuery(event.target.value)} /></label>{!query.trim() ? <p className="au-muted mt-5">Start typing a name, stock code or order number. Results appear below.</p> : <><p className="au-muted mt-4 text-xs" role="status">{total} matches</p>{[
-        { title: 'Orders', items: orders.slice(0, 5).map(o => ({ id: o.id, label: `${o.orderNumber} · ${o.shippingAddress.fullName}`, to: `/admin/orders?order=${o.id}` })) },
-        { title: 'Customers in orders', items: customers.slice(0, 5).map(c => ({ id: c.fullName, label: `${c.fullName} · ${c.phone}`, to: `/admin/orders?q=${encodeURIComponent(c.fullName)}` })) },
         { title: 'Enquiries', items: enquiries.slice(0, 5).map(e => ({ id: e.id, label: `${e.customerName} · ${e.enquiryType.replace(/_/g, ' ')}`, to: `/admin/enquiries?enquiry=${e.id}` })) },
-      ].filter(group => group.items.length).map(group => <section className="au-search-group" key={group.title}><h3>{group.title}</h3>{group.items.map(item => <Link className="au-search-result" to={item.to} key={item.id}>{item.label} →</Link>)}</section>)}{!total && <p className="au-muted mt-4">No results. Try a shorter name or a different stock code.</p>}</>}</AdminModal>}
+      ].filter(group => group.items.length).map(group => <section className="au-search-group" key={group.title}><h3>{group.title}</h3>{group.items.map(item => <Link className="au-search-result" to={item.to} key={item.id}>{item.label} →</Link>)}</section>)}<Link className="au-link" to={`/admin/orders?q=${encodeURIComponent(query.trim())}`}>Search orders for {query.trim()} →</Link>{!total && <p className="au-muted mt-4">No enquiry matches.</p>}</>}</AdminModal>}
     </AdminToastProvider>
   </div>;
 };

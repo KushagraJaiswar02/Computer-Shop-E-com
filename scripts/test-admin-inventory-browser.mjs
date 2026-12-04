@@ -1,0 +1,48 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { storeBrowser } from './store-browser.mjs';
+import { provisionFirstAdmin } from '../server/dist/auth/provisionAdmin.js';
+import { importStorefrontCategories } from '../server/dist/catalog/seed.js';
+import { Catalog } from '../server/dist/catalog/service.js';
+import { Carts } from '../server/dist/cart/service.js';
+import { Orders } from '../server/dist/orders/service.js';
+
+test('inventory adjustments and order movements appear in admin and storefront', async t => {
+  const {origin,ctx,connection,page,go}=await storeBrowser(t);
+  await importStorefrontCategories(connection);
+  const password=randomBytes(24).toString('hex');
+  const admin=await provisionFirstAdmin(connection,{name:'Test Admin',email:'admin@example.test',password});
+  const catalog=new Catalog(connection);
+  await catalog.createProduct(admin.id,{slug:'inventory-browser',sku:'INVENTORY-BROWSER',name:'Inventory Browser GPU',brandId:'maker',brandName:'Maker',categoryId:'graphics-cards',subcategoryId:'nvidia-geforce',series:null,priceMinor:12345,originalPriceMinor:null,shortDescription:'',description:'',images:[],attributes:[],warrantyMonths:0,isFeatured:false,allowBackorder:false});
+  await catalog.setPublication(admin.id,'inventory-browser',true);
+  const csrf=await ctx.request.post(origin+'/api/auth/csrf',{headers:{Origin:origin,'X-CSRF-Bootstrap':'1'},data:{}});
+  const token=(await csrf.json()).csrfToken;
+  const login=await ctx.request.post(origin+'/api/auth/login',{headers:{Origin:origin,'X-CSRF-Token':token},data:{email:'admin@example.test',password}});
+  assert.equal(login.status(),200);
+  await go('/admin/inventory');
+  await page.getByLabel('Search inventory').fill('INVENTORY-BROWSER');
+  await page.getByRole('link',{name:'View inventory'}).click();
+  await page.locator('label').filter({hasText:'Adjustment type'}).locator('select').selectOption('add');
+  await page.getByLabel('Quantity').fill('3');
+  await page.locator('label').filter({hasText:'Reason'}).locator('select').selectOption('delivery');
+  await page.getByRole('button',{name:'Save adjustment'}).click();
+  await page.getByText('Adjustment recorded. Available stock is 3.').waitFor();
+  const pub=await (await ctx.request.get(origin+'/api/products/inventory-browser')).json();
+  assert.equal(pub.product.stock,3);
+  const owner=randomBytes(12).toString('hex');
+  const carts=new Carts(connection.db),orders=new Orders(connection);
+  await carts.set(owner,'inventory-browser',1,true);
+  const quote=await orders.preview(owner);
+  const {order}=await orders.checkout(owner,{checkoutRequestId:randomUUID(),quoteFingerprint:quote.quoteFingerprint,paymentMethod:'online',shippingAddress:{fullName:'Test Buyer',street:'Test Road',city:'Pune',state:'MH',postalCode:'411001',phone:'9123456789'}});
+  // Synthetic verified-payment boundary, isolated test only; no Razorpay transaction is created.
+  await orders.acceptVerifiedPayment({orderId:order.id,reference:'synthetic-payment',currency:'INR',amountMinor:order.totalMinor});
+  await go('/admin/inventory/inventory-browser');
+  await page.getByText('2 available · 0 reserved · 2 physical').waitFor();
+  await page.getByText('order.reserve',{exact:true}).waitFor();
+  await page.getByText('order.consume',{exact:true}).waitFor();
+  const history=await connection.db.collection('catalogAudit').find({target:'inventory-browser',orderId:order.id}).toArray();
+  assert.equal(history.length,2);
+  assert.equal(history.find(e=>e.action==='order.reserve').newReserved,1);
+  assert.equal(history.find(e=>e.action==='order.consume').newReserved,0);
+});

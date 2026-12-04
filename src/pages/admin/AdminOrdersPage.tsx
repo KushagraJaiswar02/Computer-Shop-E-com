@@ -1,41 +1,88 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { amount, useLoad, type Order } from '../../features/checkout/Orders';
-import { AdminButton, AdminList, AdminModal, Badge, Panel } from './AdminUi';
-type StaffOrder = Order & {shippingAddress:{fullName:string;phone:string;street:string;city:string;state:string;postalCode:string};updatedAt:string};
-type Details = {order:StaffOrder; payment?:{status:string;binding?:{customerId:string;providerOrderId?:string};
-  attempts:{_id:string;providerStatus:string;status:string;updatedAt:string;failureCode?:string}[];
-  refund?:{status:string;providerRefundId?:string;updatedAt:string;lastFailureAt?:string}}};
-function Detail({id,close}:{id:string;close:()=>void}) {
-  const {data,error,reload}=useLoad<Details>(`/api/admin/orders/${encodeURIComponent(id)}`);
+import { api } from '../../services/api';
+import { amount, useLoad } from '../../features/checkout/Orders';
+import { AdminButton, AdminModal, Badge, Field, PageHeading, Panel } from './AdminUi';
+
+type Line = {productId:string;sku:string;name:string;quantity:number;unitPriceMinor:number;lineTotalMinor:number};
+type Order = {id:string;customerId:string;customerEmail:string|null;status:string;paymentMethod:string;paymentStatus:string;currency:string;
+  items:Line[];subtotalMinor:number;totalMinor:number;createdAt:string;updatedAt:string;confirmedAt?:string;processingAt?:string;shippedAt?:string;deliveredAt?:string;cancelledAt?:string;
+  shippingAddress:{fullName:string;phone:string;street:string;city:string;state:string;postalCode:string}};
+type Attempt = {_id:string;internalPaymentId:string;amountMinor:number;currency:string;providerStatus:string;status:string;createdAt:string;verifiedAt?:string;failureCode?:string};
+type History = {action:string;actorId:string;actorRole:string;previous:string|null;next:string;reason?:string;paymentId?:string;refundId?:string;at:string};
+type Details = {order:Order;customer:{id:string;email:string|null};history:History[];payment?:{status:string;provider:string;
+  binding?:{providerOrderId?:string};attempts:Attempt[];refund?:{status:string;amount:number;paymentId:string;providerRefundId?:string;createdAt:string;updatedAt:string;lastFailureAt?:string}}};
+const label=(value:string)=>value.replace(/_/g,' ');
+const time=(value?:string)=>value ? new Date(value).toLocaleString() : 'Not recorded';
+const errorText=(error:unknown)=>error instanceof Error ? error.message : 'The request failed.';
+const path=(id:string)=>`/api/admin/orders/${encodeURIComponent(id)}` as const;
+
+function Detail({id,close,changed}:{id:string;close:()=>void;changed:()=>void}) {
+  const {data,error,reload}=useLoad<Details>(path(id));
+  const [busy,setBusy]=useState(false),[failure,setFailure]=useState(''),[notice,setNotice]=useState(''),[reason,setReason]=useState('');
+  const [historyPage,setHistoryPage]=useState(1);
+  const {data:historyData,error:historyError,reload:reloadHistory}=useLoad<{history:History[];total:number}>(`${path(id)}/history?page=${historyPage}&limit=20`);
+  const lock=useRef(false);
   const order=data?.order,payment=data?.payment;
-  return <AdminModal title={'Order '+id} onClose={close}>
-    {error && <p role="alert">{error}</p>}<AdminButton onClick={reload}>Refresh order</AdminButton>
-    {order && <div className="au-stack"><Badge>{order.status}</Badge><Panel title="Customer and delivery">
-      {order.shippingAddress.fullName} · {order.shippingAddress.phone}<br/>{order.shippingAddress.street}, {order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.postalCode}
-      {payment?.binding && <p>Customer ID · {payment.binding.customerId}</p>}</Panel>
-      <Panel title="Items">{order.items.map(i=><p key={i.productId}>{i.quantity} × {i.name} · {amount(i.lineTotalMinor)}</p>)}<strong>{amount(order.totalMinor)}</strong></Panel>
-      <Panel title="Payment"><p>{order.paymentMethod} · {order.paymentStatus}</p><p>Created {new Date(order.createdAt).toLocaleString()} · Updated {new Date(order.updatedAt).toLocaleString()}</p>
-      {payment?.binding && <p>Razorpay order · {payment.binding.providerOrderId??'Creation pending'}</p>}
-      {payment?.attempts.map(p=><p key={p._id}>{p._id} · {p.providerStatus} · {p.status} {p.failureCode} · {new Date(p.updatedAt).toLocaleString()}</p>)}
-      {payment?.refund && <p>Refund · {payment.refund.status} {payment.refund.providerRefundId} · {new Date(payment.refund.updatedAt).toLocaleString()}{payment.refund.lastFailureAt && <small> · Last provider lookup/request error {new Date(payment.refund.lastFailureAt).toLocaleString()}</small>}</p>}</Panel></div>}
+  async function mutate(action:'processing'|'shipped'|'delivered'|'cancel') {
+    if(lock.current)return;
+    if(action==='cancel' && (!reason.trim() || !window.confirm('Cancel this order? Paid orders will be queued for a full refund.'))) {
+      if(!reason.trim())setFailure('Enter a cancellation reason.'); return;
+    }
+    lock.current=true;setBusy(true);setFailure('');setNotice('');
+    try {
+      if(action==='cancel') await api(`${path(id)}/cancel`,'POST',{reason:reason.trim()});
+      else await api(`${path(id)}/status`,'PATCH',{action});
+      setNotice(action==='cancel' ? 'Order cancelled. Check the refund status below for paid orders.' : `Order marked ${action}.`);
+      reload();reloadHistory();changed();
+    } catch(e) {setFailure(errorText(e));reload();reloadHistory();changed();} finally {lock.current=false;setBusy(false);}
+  }
+  const next=order?.status==='confirmed' ? 'processing' : order?.status==='processing' ? 'shipped' : order?.status==='shipped' ? 'delivered' : null;
+  const cancellable=order && ['awaiting_payment','confirmed','processing'].includes(order.status);
+  return <AdminModal title={`Order ${id}`} onClose={()=>{if(!busy)close();}} wide>
+    {error && <p role="alert">{error} <AdminButton onClick={reload}>Retry</AdminButton></p>}{!data && !error && <p role="status">Loading order…</p>}
+    {order && <div className="au-stack"><div className="au-actions"><Badge>Order {label(order.status)}</Badge><Badge>Payment {label(order.paymentStatus)}</Badge><AdminButton onClick={reload} disabled={busy}>Refresh</AdminButton></div>
+      {failure && <p role="alert">{failure}</p>}{notice && <p role="status">{notice}</p>}
+      <Panel title="Customer and delivery"><p>{order.shippingAddress.fullName} · {data.customer.email ?? 'Email unavailable'} · Customer {data.customer.id}</p>
+        <p>{order.shippingAddress.street}, {order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.postalCode} · {order.shippingAddress.phone}</p></Panel>
+      <Panel title="Order items">{order.items.map(item=><p key={item.productId}>{item.name} · {item.sku} · {item.quantity} × {amount(item.unitPriceMinor)} = {amount(item.lineTotalMinor)}</p>)}
+        <p>Subtotal {amount(order.subtotalMinor)}</p><p>Discounts and shipping charges are not stored separately.</p><strong>Total {amount(order.totalMinor)} {order.currency}</strong></Panel>
+      <Panel title="Payment"><p>{order.paymentMethod} · {order.paymentStatus}</p>{!payment && <p>Payment details are unavailable while the payment service is disabled.</p>}{payment && <p>Razorpay order {payment.binding?.providerOrderId ?? 'Not recorded'}</p>}
+        {payment?.attempts.length ? payment.attempts.map(attempt=><div className="au-panel" key={attempt._id}><p>Payment {attempt.internalPaymentId} · Razorpay {attempt._id}</p>
+          <p>{amount(attempt.amountMinor)} {attempt.currency} · {attempt.status} · Provider {attempt.providerStatus}</p><p>Created {time(attempt.createdAt)} · Verified {time(attempt.verifiedAt)}{attempt.failureCode && ` · ${attempt.failureCode}`}</p></div>) : payment && <p>No payment attempts recorded.</p>}
+        {payment?.refund && <div className="au-panel"><p>Full refund {amount(payment.refund.amount)} · {payment.refund.status}</p><p>Payment {payment.refund.paymentId} · Razorpay refund {payment.refund.providerRefundId ?? 'Not assigned'}</p>
+          <p>Created {time(payment.refund.createdAt)} · Updated {time(payment.refund.updatedAt)}{payment.refund.lastFailureAt && ` · Last provider error ${time(payment.refund.lastFailureAt)}`}</p></div>}</Panel>
+      <Panel title="Fulfilment"><p>Created {time(order.createdAt)} · Confirmed {time(order.confirmedAt)} · Processing {time(order.processingAt)}</p><p>Shipped {time(order.shippedAt)} · Delivered {time(order.deliveredAt)} · Cancelled {time(order.cancelledAt)}</p>
+        {next && <AdminButton variant="primary" disabled={busy} onClick={()=>void mutate(next)}>Mark {next}</AdminButton>}
+        {cancellable && <div className="au-stack"><Field label="Cancellation reason"><textarea maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></Field><AdminButton variant="danger" disabled={busy} onClick={()=>void mutate('cancel')}>Cancel order</AdminButton></div>}</Panel>
+      <Panel title="Order history"><p>Older orders may have incomplete history.</p>{historyError && <p role="alert">{historyError} <AdminButton onClick={reloadHistory}>Retry</AdminButton></p>}{!historyData && !historyError && <p>Loading history…</p>}{historyData?.history.length ? historyData.history.map((event,index)=><div className="au-activity" key={`${event.at}-${index}`}><div><strong>{label(event.action)}</strong><small>{event.previous ?? '—'} → {event.next} · {event.actorRole} {event.actorId}<br/>{event.reason && <>{event.reason}<br/></>}{event.paymentId && <>Payment {event.paymentId}<br/></>}{event.refundId && <>Refund {event.refundId}<br/></>}{time(event.at)}</small></div></div>) : historyData && <p>No transition history recorded.</p>}
+      {historyData && <div className="au-pagination"><span>{historyData.total} events · Page {historyPage}</span><div><AdminButton disabled={historyPage===1} onClick={()=>setHistoryPage(historyPage-1)}>Previous</AdminButton><AdminButton disabled={historyPage*20>=historyData.total} onClick={()=>setHistoryPage(historyPage+1)}>Next</AdminButton></div></div>}</Panel>
+    </div>}
   </AdminModal>;
 }
+
 export function AdminOrdersPage() {
-  const [params,setParams]=useSearchParams(),[page,setPage]=useState(1);
-  const {data,error,reload}=useLoad<{orders:StaffOrder[];total:number}>(`/api/admin/orders?page=${page}&limit=25`);
-  const selected=params.get('order'), status=params.get('status')??'';
-  const rows=(data?.orders??[]).filter(o=>!status || (status==='new' ? ['awaiting_payment','confirmed'].includes(o.status) : o.status===status));
-  return <>{error && <p role="alert">{error} <AdminButton onClick={reload}>Retry</AdminButton></p>}
-    <AdminList title="Orders" description="Shop orders and verified payment activity." rows={rows} loading={!data && !error}
-      filters={<select aria-label="Filter order status" value={status} onChange={e=>{const next=new URLSearchParams(params);e.target.value?next.set('status',e.target.value):next.delete('status');setParams(next);}}><option value="">All statuses</option>{['new','awaiting_payment','confirmed','processing','shipped','delivered','cancelled','expired','returned'].map(s=><option key={s}>{s}</option>)}</select>}
-      initialSearch={params.get('q')??''} searchText={o=>[o.id,o.shippingAddress.fullName,o.shippingAddress.phone,o.status].join(' ')}
-      columns={[
-        {key:'id',label:'Order',render:o=>o.id},{key:'customer',label:'Customer',render:o=>o.shippingAddress.fullName},
-        {key:'total',label:'Total',render:o=>amount(o.totalMinor)},{key:'status',label:'Status',render:o=><Badge>{o.status}</Badge>},
-        {key:'view',label:'Details',render:o=><AdminButton onClick={()=>setParams({order:o.id})}>View order</AdminButton>},
-      ]}/>
-    {page>1 && <AdminButton onClick={()=>setPage(page-1)}>Previous page</AdminButton>}
-    {data && page*25<data.total && <AdminButton onClick={()=>setPage(page+1)}>Next page</AdminButton>}
-    {selected && <Detail id={selected} close={()=>setParams({})}/>}</>;
+  const [params,setParams]=useSearchParams();
+  const [search,setSearch]=useState(params.get('q') ?? ''),[query,setQuery]=useState(params.get('q') ?? ''),[status,setStatus]=useState(params.get('status') === 'new' ? '' : params.get('status') ?? ''),
+    [paymentStatus,setPaymentStatus]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState(''),[sort,setSort]=useState('date-desc'),[page,setPage]=useState(1);
+  useEffect(()=>{const timer=setTimeout(()=>{setQuery(search.trim());setPage(1);},300);return()=>clearTimeout(timer);},[search]);
+  const queryParams=new URLSearchParams({page:String(page),limit:'25',sort});
+  if(query)queryParams.set('q',query);if(status)queryParams.set('status',status);if(paymentStatus)queryParams.set('paymentStatus',paymentStatus);
+  if(from)queryParams.set('from',from);if(to)queryParams.set('to',to);
+  const {data,error,reload}=useLoad<{orders:Order[];total:number}>(`/api/admin/orders?${queryParams}`);
+  const selected=params.get('order');
+  function select(id?:string) {const next=new URLSearchParams(params);id ? next.set('order',id) : next.delete('order');setParams(next);}
+  return <div className="au-stack"><PageHeading title="Orders" description="Manage customer orders and view verified payment activity."/>
+    <div className="au-toolbar"><label className="au-search"><input aria-label="Search orders" placeholder="Order ID, customer name or email" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+      <select aria-label="Order status" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}><option value="">All order statuses</option>{['awaiting_payment','confirmed','processing','shipped','delivered','cancelled','expired','returned'].map(value=><option key={value} value={value}>{label(value)}</option>)}</select>
+      <select aria-label="Payment status" value={paymentStatus} onChange={e=>{setPaymentStatus(e.target.value);setPage(1);}}><option value="">All payment statuses</option>{['pending','paid','cash_collected','cancelled','expired'].map(value=><option key={value} value={value}>{label(value)}</option>)}</select>
+      <label>From <input aria-label="From date (UTC)" type="date" value={from} onChange={e=>{setFrom(e.target.value);setPage(1);}}/></label><label>To <input aria-label="To date (UTC)" type="date" value={to} onChange={e=>{setTo(e.target.value);setPage(1);}}/></label>
+      <select aria-label="Sort orders" value={sort} onChange={e=>{setSort(e.target.value);setPage(1);}}><option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="total-desc">Highest total</option><option value="total-asc">Lowest total</option></select></div>
+    {error && <p role="alert">{error} <AdminButton onClick={reload}>Retry</AdminButton></p>}{!data && !error && <p role="status">Loading orders…</p>}{data && !data.orders.length && <p>No orders match these filters.</p>}
+    {!!data?.orders.length && <div className="au-table-wrap"><table className="au-table"><thead><tr><th>Order</th><th>Customer</th><th>Placed</th><th>Items</th><th>Total</th><th>Payment</th><th>Status</th><th>Details</th></tr></thead><tbody>{data.orders.map(order=><tr key={order.id}>
+      <td data-label="Order">{order.id}</td><td data-label="Customer">{order.shippingAddress.fullName}<br/>{order.customerEmail ?? 'Email unavailable'}</td><td data-label="Placed">{time(order.createdAt)}</td><td data-label="Items">{order.items.reduce((sum,item)=>sum+item.quantity,0)}</td>
+      <td data-label="Total">{amount(order.totalMinor)}</td><td data-label="Payment">{order.paymentMethod} · {label(order.paymentStatus)}</td><td data-label="Status"><Badge>{label(order.status)}</Badge></td><td data-label="Details"><AdminButton onClick={()=>select(order.id)}>View order</AdminButton></td></tr>)}</tbody></table></div>}
+    {data && <div className="au-pagination"><span>{data.total} orders · Page {page}</span><div><AdminButton disabled={page===1} onClick={()=>setPage(page-1)}>Previous</AdminButton><AdminButton disabled={page*25>=data.total} onClick={()=>setPage(page+1)}>Next</AdminButton></div></div>}
+    {selected && <Detail key={selected} id={selected} close={()=>select()} changed={reload}/>}
+  </div>;
 }

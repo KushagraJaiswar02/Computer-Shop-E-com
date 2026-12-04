@@ -42,8 +42,10 @@ import { AdminLayout } from './pages/admin/AdminLayout';
 import { AdminDashboardOverview } from './pages/admin/AdminDashboardOverview';
 import { AdminHomepageBuilderPage } from './pages/admin/AdminHomepageBuilderPage';
 import { AdminProductsPage } from './pages/admin/AdminProductsPage';
+import { AdminInventoryPage, AdminInventoryDetailPage } from './pages/admin/AdminInventoryPage';
 import { AdminCategoriesBrandsPage } from './pages/admin/AdminCategoriesBrandsPage';
 import { AdminOrdersPage } from './pages/admin/AdminOrdersPage';
+import { AdminPaymentsPage, AdminRefundsPage, AdminPaymentExceptionsPage } from './pages/admin/AdminPaymentsPage';
 import { AdminEnquiriesPage } from './pages/admin/AdminEnquiriesPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
 import { GamingPage } from './pages/GamingPage';
@@ -109,9 +111,14 @@ export const App: React.FC = () => {
               <Route path="deals" element={<AdminHomepageBuilderPage key="deals" />} />
               <Route path="announcement" element={<AdminHomepageBuilderPage key="announcement" />} />
               <Route path="products" element={<AdminProductsPage />} />
+              <Route path="inventory" element={<AdminInventoryPage />} />
+              <Route path="inventory/:id" element={<AdminInventoryDetailPage />} />
               <Route path="categories" element={<AdminCategoriesBrandsPage />} />
               <Route path="brands" element={<AdminCategoriesBrandsPage />} />
               <Route path="orders" element={<AdminOrdersPage />} />
+              <Route path="payments" element={<AdminPaymentsPage />} />
+              <Route path="refunds" element={<AdminRefundsPage />} />
+              <Route path="payment-exceptions" element={<AdminPaymentExceptionsPage />} />
               <Route path="enquiries" element={<AdminEnquiriesPage />} />
               <Route path="settings" element={<AdminSettingsPage />} />
               <Route path="history" element={<AdminHistoryPage />} />
