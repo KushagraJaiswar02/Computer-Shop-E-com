@@ -4,7 +4,7 @@ import { createServer as createVite } from 'vite';
 import { liveDatabase } from '../server/test/live-database.mjs';
 import { createApp } from '../server/dist/app.js';
 
-export async function storeBrowser(t) {
+export async function storeBrowser(t, paymentConfig = {}, connect) {
   const { chromium } = await import('playwright-core');
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
@@ -18,7 +18,7 @@ export async function storeBrowser(t) {
   await vite.listen();
   t.after(() => vite.close());
   const origin = 'http://127.0.0.1:' + vite.httpServer.address().port;
-  api.on('request', await createApp({ ...env, NODE_ENV: 'development', FRONTEND_ORIGINS: [origin] }, connection));
+  api.on('request', await createApp({ ...env, ...paymentConfig, NODE_ENV: 'development', FRONTEND_ORIGINS: [origin] }, connection, connect));
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(12000);

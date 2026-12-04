@@ -95,7 +95,7 @@ export class Catalog {
     const names = new Map(categories.map(c => [c._id,c.name]));
     return rows.map(row => {
       const product = publicProduct(row, names);
-      return admin ? { ...product, published: row.published, archived: row.archived, allowBackorder: row.allowBackorder } : product;
+      return admin ? { ...product, reserved: row.reserved ?? 0, updatedAt: row.updatedAt.toISOString(), published: row.published, archived: row.archived, allowBackorder: row.allowBackorder } : product;
     });
   }
 
@@ -107,6 +107,12 @@ export class Catalog {
 
   async list(query: Listing, admin = false) {
     const filter: Filter<ProductRow> = admin ? {} : { ...visible };
+    if (admin && query.publication === 'published') Object.assign(filter, { published: true, archived: false });
+    if (admin && query.publication === 'draft') Object.assign(filter, { published: false, archived: false });
+    if (admin && query.publication === 'archived') filter.archived = true;
+    if (admin && query.stock === 'in') filter.stock = { $gt: 0 };
+    if (admin && query.stock === 'low') filter.stock = { $gt: 0, $lt: 5 };
+    if (admin && query.stock === 'out') filter.stock = 0;
     if (query.category) filter.categoryId = query.category;
     if (query.subcategory) filter.subcategoryId = query.subcategory;
     if (query.brand) filter.brandId = { $in: query.brand };
@@ -146,10 +152,11 @@ export class Catalog {
     });
   }
 
-  async editProduct(actor: string, id: string, patch: Partial<Omit<ProductInput,'slug'>>) {
+  async editProduct(actor: string, id: string, patch: Partial<Omit<ProductInput,'slug'>>, expectedUpdatedAt?: string) {
     await this.write(async session => {
       const row = await this.products.findOne({ _id: id, archived: false }, { session });
       if (!row) throw missing();
+      if (expectedUpdatedAt && row.updatedAt.toISOString() !== expectedUpdatedAt) throw new ApiError(409, 'Product changed. Reload it before saving.');
       const next = { ...row, ...patch };
       if (next.categoryId !== row.categoryId || next.subcategoryId !== row.subcategoryId) {
         await this.reference(next.categoryId, null, session);

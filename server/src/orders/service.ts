@@ -4,10 +4,11 @@ import type { Connection } from 'mongoose';
 import { ApiError } from '../auth/service.js';
 import type { ProductRow } from '../catalog/models.js';
 import { maxStock } from '../catalog/validation.js';
+import { queueRefund } from '../payments/records.js';
 import { orderView, type Checkout, type Line, type Order, type Status } from './model.js';
 
 type Cart = { _id: string; revision: number; lines: { productId: string; quantity: number; observedPriceMinor: number }[] };
-type Action = 'cancel' | 'expire' | 'processing' | 'shipped' | 'delivered' | 'cash_collected' | 'verified_payment';
+type Action = 'cancel' | 'expire' | 'processing' | 'shipped' | 'delivered' | 'verified_payment';
 export type VerifiedPayment = { orderId: string; reference: string; currency: 'INR'; amountMinor: number };
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const conflict = (message: string) => new ApiError(409, message);
@@ -74,8 +75,9 @@ export class Orders {
   }
 
   async checkout(owner: string, input: Checkout) {
+    if (input.paymentMethod !== 'online') throw new ApiError(400,'Online payment is the only checkout method.');
     const key = { customerId: owner, checkoutRequestId: input.checkoutRequestId };
-    const fingerprint = hash([input.quoteFingerprint,input.paymentMethod,input.shippingAddress]);
+    const fingerprint = hash([input.quoteFingerprint,'online',input.shippingAddress]);
     const replay = (o: Order) => {
       if (o.requestFingerprint !== fingerprint) throw conflict('Checkout request ID already used for different details.');
       return { created: false, order: orderView(o) };
@@ -92,12 +94,12 @@ export class Orders {
         const quote = await this.quote(owner,session);
         if (!quote.canCheckout) throw conflict('Cart is empty or contains unavailable quantities.');
         if (quote.quoteFingerprint !== input.quoteFingerprint) throw conflict('Cart or price changed. Review the new quote.');
-        const now = new Date(), online = input.paymentMethod === 'online';
+        const now = new Date();
         const order: Order = { _id: id, ...key, requestFingerprint: fingerprint, cartRevision: quote.revision,
-          paymentMethod: input.paymentMethod, shippingAddress: input.shippingAddress, paymentStatus: 'pending',
-          status: online ? 'awaiting_payment' : 'confirmed', reservation: { state: 'active', expiresAt: online ? new Date(+now + 900000) : null },
+          paymentMethod: 'online', shippingAddress: input.shippingAddress, paymentStatus: 'pending',
+          status: 'awaiting_payment', reservation: { state: 'active', expiresAt: new Date(+now + 900000) },
           items: quote.items, currency: 'INR', subtotalMinor: quote.subtotalMinor, totalMinor: quote.totalMinor,
-          createdAt: now, updatedAt: now, ...(!online && { confirmedAt: now }) };
+          createdAt: now, updatedAt: now };
         await this.rows.insertOne(order,{ session });
         await this.inventory(order,'reserve',owner,session);
         const cleared = await this.carts.updateOne({ _id: owner, revision: quote.revision },
@@ -134,7 +136,7 @@ export class Orders {
   async cancel(id: string, owner: string) {
     return orderView(await this.transition(id,'cancel',owner,owner));
   }
-  async fulfil(id: string, action: 'processing' | 'shipped' | 'delivered' | 'cash_collected', admin: string) {
+  async fulfil(id: string, action: 'processing' | 'shipped' | 'delivered', admin: string) {
     return orderView(await this.transition(id,action,admin));
   }
   // Only a future adapter that authenticates the provider and binds its payment to this order may call this.
@@ -150,6 +152,7 @@ export class Orders {
       if (row.status === 'returned' && row.returnReason === reason) return orderView(row);
       if (!['delivered','shipped'].includes(row.status)) throw conflict('Only dispatched orders may be received back.');
       await this.inventory(row,'return',admin,session);
+      await queueRefund(this.db,row,session);
       const now = new Date();
       const returned = await this.rows.findOneAndUpdate({ _id:id,status:row.status },{ $set:{
         status:'returned', returnReason:reason, returnedAt:now, updatedAt:now,
@@ -180,27 +183,24 @@ export class Orders {
         if (row.paymentStatus === 'paid' && row.paymentReference === payment.reference) return row;
         if (row.status !== 'awaiting_payment') throw conflict('Order cannot accept payment.');
         const paid = await update({ status:'confirmed', paymentStatus:'paid', confirmedAt:now, paymentReference:payment.reference,
-          reservation:{ state:'active', expiresAt:null } }, { $expr:{ $gt:['$reservation.expiresAt','$$NOW'] } });
+          reservation:{ state:'consumed', expiresAt:null } }, { $expr:{ $gt:['$reservation.expiresAt','$$NOW'] } });
         if (!paid) throw conflict('Payment arrived after the reservation deadline.');
+        await this.inventory(row,'consume',actor,session);
         return paid;
       }
       if (action === 'cancel') {
         if (row.status === 'cancelled') return row;
         if (!['awaiting_payment','confirmed','processing'].includes(row.status)) throw conflict('Order cannot be cancelled.');
-        await this.inventory(row,'release',actor,session);
+        await this.inventory(row,row.reservation.state === 'consumed' ? 'return' : 'release',actor,session);
+        await queueRefund(this.db,row,session);
         return (await update({ status:'cancelled', cancelledAt:now, paymentStatus:row.paymentStatus === 'paid' ? 'paid' : 'cancelled',
           reservation:{ ...row.reservation, state:'released' } }))!;
-      }
-      if (action === 'cash_collected') {
-        if (row.paymentMethod !== 'cod' || row.status !== 'delivered') throw conflict('Cash can only be recorded for delivered COD orders.');
-        if (row.paymentStatus === 'cash_collected') return row;
-        return (await update({ paymentStatus:'cash_collected', cashCollectedAt:now }))!;
       }
       const from: Record<typeof action, Status> = { processing:'confirmed', shipped:'processing', delivered:'shipped' };
       if (row.status === action) return row;
       if (row.status !== from[action]) throw conflict('Invalid fulfilment transition.');
       if (action === 'shipped') {
-        await this.inventory(row,'consume',actor,session);
+        if (row.reservation.state === 'active') await this.inventory(row,'consume',actor,session);
         return (await update({ status:action, shippedAt:now, reservation:{ state:'consumed',expiresAt:null } }))!;
       }
       return (await update({ status:action, ...(action === 'delivered' && { deliveredAt:now }) }))!;

@@ -1,3 +1,7 @@
+import { Payments } from './payments/service.js';
+import { preparePayments } from './payments/records.js';
+import { createRazorpayService } from './payments/razorpay.js';
+import { createRateLimiter, networkKey } from './auth/rateLimit.js';
 import { cartRouter } from './cart/routes.js';
 import { prepareOrders } from './orders/model.js';
 import { Orders } from './orders/service.js';
@@ -20,13 +24,31 @@ import type { Connection } from 'mongoose';
 
 const healthQuery = z.strictObject({});
 
-export async function createApp(env: Environment, connection: Connection) {
+export async function createApp(env: Environment, connection: Connection, connect?:Parameters<typeof createRazorpayService>[2]) {
   const app = express();
   if (env.TRUST_PROXY) app.set('trust proxy', env.TRUST_PROXY);
   app.use(helmet());
   if (env.NODE_ENV !== 'production') {
     app.use(cors({ origin: (origin, done) => done(null, !!origin && env.FRONTEND_ORIGINS.includes(origin)),
       credentials: true, exposedHeaders: ['Retry-After'] }));
+  }
+  const orders = new Orders(connection);
+  const gateway = createRazorpayService(env,connection.db!,connect);
+  const payments = gateway ? new Payments(connection.db!,orders,gateway,env.RAZORPAY_KEY_ID!) : undefined;
+  const limit = await createRateLimiter(connection.db!,env.SESSION_SECRET);
+  const paymentLimit:express.RequestHandler = async(req,res,next) => {
+    if (payments) await limit(res,'payment-write',req.user!.id,30,300);
+    next();
+  };
+  if (payments) {
+    await preparePayments(connection.db!);
+    app.locals.payments=payments;
+    app.post('/api/webhooks/razorpay',express.raw({type:'application/json',limit:'64kb',inflate:false}),async(req,res)=>{
+      if (!Buffer.isBuffer(req.body)) throw new ApiError(415,'JSON body required');
+      await limit(res,'razorpay-webhook',networkKey(req.ip ?? ''),600,60);
+      await payments.webhook(req.body,req.get('X-Razorpay-Signature') ?? '',req.get('X-Razorpay-Event-Id') ?? '');
+      res.sendStatus(204);
+    });
   }
   app.use(express.json({ limit: '32kb' }));
 
@@ -48,11 +70,17 @@ export async function createApp(env: Environment, connection: Connection) {
   app.use(['/api/auth','/api/admin','/api/cart','/api/checkout','/api/orders'], checkOrigin(env.FRONTEND_ORIGINS, env.NODE_ENV === 'production'),
     (req, res, next) => loadSession(req, res, error => error ? next(new Error('Session storage unavailable')) : next()));
   app.use('/api/auth', await authRouter(env, connection, options));
-  const orders = new Orders(connection);
   const authenticate = requireAuth(env.SESSION_SECRET, options.name, options.cookie);
-  app.use('/api/checkout', checkoutRouter(orders, authenticate));
-  app.use('/api/orders', orderRouter(orders, authenticate));
-  app.use('/api/admin/orders', orderRouter(orders, authenticate, true));
+  app.use('/api/admin', authenticate, async (req, res, next) => {
+    if (req.user?.role !== 'admin') throw new ApiError(403, 'Administrator required');
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      await limit(res, 'admin-write', req.user.id, 120, 300);
+    }
+    next();
+  });
+  app.use('/api/checkout', checkoutRouter(orders, authenticate,paymentLimit,payments));
+  app.use('/api/orders', orderRouter(orders, authenticate,false,paymentLimit,payments));
+  app.use('/api/admin/orders', orderRouter(orders, authenticate,true,paymentLimit,payments));
   app.use('/api/cart', cartRouter(new Carts(connection.db!), requireAuth(env.SESSION_SECRET, options.name, options.cookie)));
   app.use('/api/admin', adminCatalog(catalog, requireAuth(env.SESSION_SECRET, options.name, options.cookie)));
   app.use('/api', publicCatalog(catalog));

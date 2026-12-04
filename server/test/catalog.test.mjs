@@ -84,6 +84,12 @@ test('catalogue and inventory HTTP contracts', liveOptions, async t => {
     assert.equal((await admin(root+'/studio-gpu','PATCH',{ stock:8 })).status,400);
     assert.equal((await admin(root+'/studio-gpu','PATCH',{ originalPriceMinor:1 })).status,400);
     assert.equal((await admin(root+'/studio-gpu','PATCH',{ name:'Creator GPU' })).status,204);
+    const current = (await admin(root+'/studio-gpu')).data.product;
+    assert.equal(current.reserved,0);
+    assert.equal((await admin(root+'/studio-gpu','PATCH',{name:'Changed',expectedUpdatedAt:'2000-01-01T00:00:00.000Z'})).status,409);
+    assert.equal((await admin(root+'/studio-gpu')).data.product.name,'Creator GPU');
+    assert.equal((await admin(root+'?publication=draft&q=creator&stock=out')).data.total,1);
+    assert.equal((await admin(root+'?publication=published')).data.total,0);
   });
 
   await t.test('public results honor storefront filters, integer prices, sorting and bounded pages', async () => {
@@ -108,6 +114,8 @@ test('catalogue and inventory HTTP contracts', liveOptions, async t => {
     }
     await admin(root+'/basic-gpu/publication','PATCH',{ published:false });
     assert.equal((await guest('/products/basic-gpu')).status,404);
+    assert.equal((await admin(root+'?publication=published&limit=1')).data.total,1);
+    assert.equal((await admin(root+'?publication=draft&limit=1')).data.total,1);
   });
 
   await t.test('stock changes serialize, retry safely, respect bounds and audit atomically', async t => {
@@ -138,6 +146,7 @@ test('catalogue and inventory HTTP contracts', liveOptions, async t => {
     assert.equal((await admin(root+'/studio-gpu','DELETE')).status,204);
     assert.equal((await guest('/products/studio-gpu')).status,404);
     assert.equal((await admin(root+'/studio-gpu')).data.product.archived,true);
+    assert.equal((await admin(root+'?publication=archived')).data.total,1);
     assert.equal((await admin(root+'/studio-gpu/stock','POST',stock(1))).status,404);
     assert.equal((await admin('/admin/categories/nvidia-geforce','DELETE')).status,409);
     assert.equal((await admin('/admin/categories/laptops','DELETE')).status,409);

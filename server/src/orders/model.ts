@@ -10,7 +10,7 @@ export const address = z.strictObject({
 });
 export const checkoutInput = z.strictObject({
   checkoutRequestId: z.uuid(), quoteFingerprint: z.string().regex(/^[0-9a-f]{64}$/),
-  paymentMethod: z.enum(['cod','online']), shippingAddress: address,
+  paymentMethod: z.literal('online'), shippingAddress: address,
 });
 export type Checkout = z.infer<typeof checkoutInput>;
 export type Status = 'awaiting_payment' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'expired' | 'returned';

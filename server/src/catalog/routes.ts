@@ -3,7 +3,7 @@ import { ApiError } from '../auth/service.js';
 import { requireCsrf } from '../auth/security.js';
 import { emptyBody } from '../auth/validation.js';
 import { Catalog } from './service.js';
-import { createProduct, editProduct, createCategory, editCategory, publish, listing, slug, stockAdjustment } from './validation.js';
+import { createProduct, editProduct, createCategory, editCategory, publish, listing, adminListing, slug, stockAdjustment } from './validation.js';
 
 export function publicCatalog(catalog: Catalog) {
   const api = Router();
@@ -30,7 +30,7 @@ export function adminCatalog(catalog: Catalog, authenticate: RequestHandler) {
     if (['GET','HEAD'].includes(req.method)) return next();
     return requireCsrf(req, res, next);
   });
-  api.get('/products', async (req, res) => { res.json(await catalog.list(listing.parse(req.query), true)); });
+  api.get('/products', async (req, res) => { res.json(await catalog.list(adminListing.parse(req.query), true)); });
   api.get('/products/:slug', async (req, res) => {
     emptyBody.parse(req.query);
     res.json({ product: await catalog.product(slug.parse(req.params.slug), true) });
@@ -41,7 +41,8 @@ export function adminCatalog(catalog: Catalog, authenticate: RequestHandler) {
     res.status(201).json({ slug: input.slug });
   });
   api.patch('/products/:slug', async (req, res) => {
-    await catalog.editProduct(req.user!.id, slug.parse(req.params.slug), editProduct.parse(req.body));
+    const { expectedUpdatedAt, ...patch } = editProduct.parse(req.body);
+    await catalog.editProduct(req.user!.id, slug.parse(req.params.slug), patch, expectedUpdatedAt);
     res.sendStatus(204);
   });
   api.patch('/products/:slug/publication', async (req, res) => {

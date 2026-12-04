@@ -29,6 +29,10 @@ const origin = z.string().transform((value, ctx) => {
 });
 
 const schema = z.object({
+  RAZORPAY_MODE: z.literal('test').optional(),
+  RAZORPAY_KEY_ID: z.string().regex(/^rzp_test_[A-Za-z0-9]+$/).optional(),
+  RAZORPAY_KEY_SECRET: z.string().regex(/^\S+$/).optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().min(1).refine(value => value.trim() === value).optional(),
   NODE_ENV: z.enum(['development', 'test', 'production']),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   MONGODB_URI: z.string().min(1),
@@ -38,6 +42,15 @@ const schema = z.object({
   SESSION_SAME_SITE: z.literal('lax').default('lax'),
   TRUST_PROXY: z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]).refine(value => !value.endsWith('/0')).optional(),
 }).superRefine((env, ctx) => {
+  const keys = ['RAZORPAY_MODE', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'] as const;
+  if (keys.some(key => env[key] !== undefined)) {
+    for (const key of keys) {
+      if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'Required for Razorpay Test Mode' });
+    }
+    if (env.RAZORPAY_KEY_SECRET && env.RAZORPAY_KEY_SECRET === env.RAZORPAY_WEBHOOK_SECRET) {
+      ctx.addIssue({ code: 'custom', path: ['RAZORPAY_WEBHOOK_SECRET'], message: 'Use an independent webhook secret' });
+    }
+  }
   if (!validMongoTransport(env.MONGODB_URI, env.NODE_ENV === 'production')) {
     ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message: 'Invalid database connection or TLS settings' });
   }

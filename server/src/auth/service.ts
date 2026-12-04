@@ -29,7 +29,7 @@ function verifyPassword(hash: string, password: string) {
   return withHashCapacity(() => argon2.verify(hash, password));
 }
 
-function hashPassword(value: string) {
+export function hashPassword(value: string) {
   return withHashCapacity(() => argon2.hash(value, { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 1 }));
 }
 const dummyHash = await hashPassword(randomBytes(32).toString('hex'));

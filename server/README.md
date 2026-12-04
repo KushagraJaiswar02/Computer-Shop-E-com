@@ -2,17 +2,17 @@
 
 ## Checkout and orders
 
-Authenticated customers review `GET /api/checkout/preview`, then submit `POST /api/checkout` with the quote fingerprint, a UUID checkout request ID, payment method (`cod` or `online`), and a shipping address (fullName, street, city, state, postalCode, phone). Writes use the existing session, Origin and CSRF contract. All amounts are INR paise. The current total is the merchandise subtotal. Shipping charges, additional taxes and discounts require an approved pricing rule.
+Authenticated customers review `GET /api/checkout/preview`, then submit `POST /api/checkout` with the quote fingerprint, a UUID checkout request ID, `paymentMethod: "online"`, and a shipping address (fullName, street, city, state, postalCode, phone). Online is the only accepted method for new orders. Writes use the existing session, Origin and CSRF contract. All amounts are INR paise. The current total is the merchandise subtotal. Shipping charges, additional taxes and discounts require an approved pricing rule.
 
 Keep the same request ID and payload across timeouts. Creation returns 201 and an exact replay returns 200. Reusing the ID with changed input, submitting a stale quote, or requesting unavailable stock returns 409. A successful transaction stores immutable line snapshots, holds the units, writes audit events and clears the matching cart revision.
 
-Customer routes include `GET /api/orders?page=1&limit=20`, `GET /api/orders/:id`, and `POST /api/orders/:id/cancel`. Admins can list and read orders under `/api/admin/orders` and PATCH `/:id/status` there with an action of processing, shipped, delivered or cash_collected. List limits are 1–100.
+Customer routes include `GET /api/orders?page=1&limit=20`, `GET /api/orders/:id`, and `POST /api/orders/:id/cancel`. Admins can list and read orders under `/api/admin/orders` and PATCH `/:id/status` there with an action of processing, shipped or delivered. List limits are 1–100.
 
-COD orders start confirmed with pending payment. Processing retains the hold. Shipping consumes the hold. Delivery leaves cash pending until an admin records collection. Pre-dispatch cancellation returns stock once, including for an archived product. After dispatch, an admin who has received and inspected the entire order can POST to `/api/admin/orders/:id/returns` with `receivedInSellableCondition: true` and a reason of `refused_delivery` or `customer_return`. This restocks once. Previously collected or verified funds keep their payment status for separate refund reconciliation.
+Online orders start pending payment with a 15-minute inventory hold. They cannot enter fulfilment until a future trusted payment provider confirms payment. A paid order moves through processing, shipped and delivered. Pre-dispatch cancellation returns stock once, including for an archived product. After dispatch, an admin who has received and inspected the entire order can POST to `/api/admin/orders/:id/returns` with `receivedInSellableCondition: true` and a reason of `refused_delivery` or `customer_return`. This restocks once. Refund reconciliation remains separate.
 
 Online orders await payment for 15 minutes. The server starts an expiry sweep on startup and scans batches of up to 50 every 30 seconds. Multiple instances can run concurrently. Release and audit commit together. Monitor structured order_expiry_failed and order_expiry_scan_failed errors. Investigate persistent counter mismatches before repairing inventory. There is no active-order TTL.
 
-The internal verified-payment operation is reserved for a future provider adapter. The adapter must authenticate provider messages, bind the provider transaction to this order, validate amount and currency, deduplicate events, and reconcile late captures and refunds. There is no public payment confirmation operation. A verified timely payment would confirm the order while keeping inventory reserved until shipping. Cancelling a paid order preserves its payment status for reconciliation.
+Payment integration is not available yet. Checkout may create an online pending order and hold stock, but it does not collect money or claim payment success. The internal verified-payment operation is reserved for a future provider adapter. The adapter must authenticate provider messages, bind the provider transaction to this order, validate amount and currency, deduplicate events, and reconcile late captures and refunds. There is no public payment confirmation operation. A verified timely payment confirms the order while keeping inventory reserved until shipping. Existing historical COD orders remain readable; new COD orders are rejected.
 
 This Node.js 22.18+ API uses a MongoDB replica set for accounts, sessions, request quotas and the catalogue. Run `pnpm install` from the repository root. For local development, copy `server/.env.example` to `server/.env` and use the included command to generate an independent 32-byte hex session secret.
 
@@ -68,6 +68,39 @@ For CI and release verification, set MONGODB_TEST_PORT to the primary port of a 
 
 ## Catalogue and inventory
 
+### Development seed data
+
+Use only the checked-in local `server/.env` configured with `NODE_ENV=development` and the explicit `compshop_dev` database. Run `pnpm --filter @compshop/server seed:dev` to import the storefront categories if needed, insert 20 DEV-prefixed sample products, and create two new customer accounts through the existing Argon2id registration service. Existing DEV products retain their stock and creation time on reruns. Other products and every existing user are left untouched.
+
+The seed writes customer credentials once to ignored local file `server/.dev-credentials.json`, with owner-only file permissions where supported. Read that file locally to sign in as Customer A or Customer B. Keep it private. If it is lost after the accounts exist, the seed refuses to reset their passwords. Use the authenticated password-change flow for a customer account.
+
+### First development administrator
+
+The database owner can create a dedicated first administrator using a local CLI. The CLI requires `NODE_ENV=development`, a replica-set database explicitly named `compshop_dev`, and `ADMIN_CONFIRM_DATABASE=compshop_dev`. The database named `test` used by the catalogue-only seed is not accepted. Configure `MONGODB_URI`, `SESSION_SECRET` and `FRONTEND_ORIGINS` in the ignored server `.env` as described above. Confirm the connection points to the intended development deployment before running the command.
+
+From the repository root, in a private PowerShell session, run:
+
+```powershell
+pnpm --filter @compshop/server run build
+$env:ADMIN_CONFIRM_DATABASE = 'compshop_dev'
+$env:ADMIN_NAME = Read-Host 'Administrator name'
+$env:ADMIN_EMAIL = Read-Host 'Administrator email'
+$secureAdminPassword = Read-Host 'Administrator password (at least 15 characters)' -AsSecureString
+$env:ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', $secureAdminPassword).Password
+try { pnpm --filter @compshop/server run provision:admin }
+finally { Remove-Item Env:ADMIN_PASSWORD, Env:ADMIN_NAME, Env:ADMIN_EMAIL, Env:ADMIN_CONFIRM_DATABASE -ErrorAction SilentlyContinue; $secureAdminPassword = $null }
+```
+
+The password is not echoed and is passed through the child process environment. Do not use a shared machine or shell session for this operation. Choose a unique strong password and store it in a password manager. The CLI prints the new account ID and email on success. Sign in through the normal login page and open `/admin`; the backend checks the current role on each request. No customer is promoted. An existing email or administrator causes the operation to fail. A durable guard also prevents a second run after the first creation, including concurrent runs. The seed never creates an administrator.
+
+If credentials are lost, use the authenticated password-change flow when an active session and current password are available. Otherwise the database owner must use a separately reviewed credential-recovery procedure; this CLI does not reset or replace accounts.
+
+### Production provisioning design
+
+The development CLI deliberately rejects production. Before a production rollout, the owner must authorize and review a separate production-only operational procedure on a trusted host with narrowly scoped database access and verified connection details. It should create a dedicated new account with the same registration validation and Argon2id hashing, enforce first-admin uniqueness transactionally, and write an audit record. Deliver the generated strong credential through an approved password manager or secure channel and require a password change after first login. Verify the account ID and role through an owner-controlled database query that excludes password hashes, then verify login and an authorized admin API request. No production provisioning or lost-credential recovery tool is currently provided; both require implementation and review before production use.
+
+Every product description and specification is labeled illustrative. Product image references reuse a stable Unsplash image already used by the category dataset. Controlled cases are `DEV-STOCK-002` (published, 20 units), `DEV-STOCK-003` (published, 1 unit), `DEV-STOCK-004` (published, 0 units), and `DEV-STOCK-001` (unpublished, 20 units).
+
 Build the server, provision its replica set and run `pnpm --filter @compshop/server seed:categories` once per database. This transaction imports the storefront's existing eight categories and 22 subcategories from `src/data/catalogCategories.json`, preserves their identifiers and order, and records completion. Re-running the command preserves subsequent edits and deletions. Conflicting existing identities abort the migration. Package the JSON file at its repository-relative path for the import. Product fixtures and browser-local stock are demonstration data. A fresh database starts without products.
 
 ### Public endpoints
@@ -103,6 +136,8 @@ Admin requests use the same cookie, Origin and CSRF contract as authentication. 
 Editable product fields are name, sku, brandId, brandName, categoryId, subcategoryId, series, priceMinor, originalPriceMinor, shortDescription, description, images, attributes, warrantyMonths, isFeatured and allowBackorder. Slugs are immutable. SKU uniqueness is case-insensitive through normalization. Prices range from zero through 10 billion paise. Stock status is derived from quantity, with low stock below five units and optional backorder at zero. Category nesting is limited to one child level. A root or child slug is globally unique. Siblings have unique names ignoring case.
 
 Each admin mutation and its audit event commit in the same transaction. Audit records contain actor, action, target, time, changed field names and stock movement details, as applicable. Product assignments write the referenced category rows in the transaction so a simultaneous category deletion conflicts and retries. Archived products retain their SKU and category references.
+
+The admin product list additionally accepts `publication=published|draft|archived` and `stock=in|low|out`. Low stock means one through four available units. Admin product responses include reserved units and `updatedAt`. A product PATCH may include `expectedUpdatedAt` from a previous admin read; the server returns 409 if the product has changed. Creation starts as an unpublished product with zero stock. The admin UI uses the existing idempotent stock adjustment and publication endpoints for requested initial stock and publication, and reports partial completion if either later step fails. Archived products cannot currently be restored through the API.
 
 Stock changes use a bounded conditional increment, from zero through one million units. The UUID adjustmentId makes a retry return the original committed result. Use a new UUID for a new movement. Reasons are delivery, correction, damage or return. Reusing an identifier with a different request or exceeding the stock bounds returns 409. An audit-write failure rolls back the stock change. Reuse this service for future inventory operations. Product metadata updates never set stock directly.
 

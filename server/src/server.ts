@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { createApp } from './app.js';
 import { connectDatabase } from './config/database.js';
 import { readEnvironment } from './config/env.js';
-import { startExpiryWorker } from './orders/worker.js';
+import { startExpiryWorker, startSweep } from './orders/worker.js';
 
 async function start() {
   const env = readEnvironment();
@@ -14,12 +14,13 @@ async function start() {
   server.listen(env.PORT, '127.0.0.1');
   await once(server, 'listening');
   const stopWorker = startExpiryWorker(connection);
+  const stopPayments = app.locals.payments && startSweep(() => app.locals.payments.sweep(),'payment_recovery_failed');
   console.info(`API listening on port ${env.PORT}`);
 
   const shutdown = () => {
     server.close(async (error) => {
       try {
-        await stopWorker();
+        await Promise.all([stopWorker(),stopPayments?.()]);
         await mongoose.disconnect();
         if (error) throw error;
       } catch {

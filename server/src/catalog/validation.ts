@@ -39,7 +39,8 @@ export const createProduct = productFields.extend({
   attributes: productFields.shape.attributes.default([]), warrantyMonths: productFields.shape.warrantyMonths.default(0),
   isFeatured: z.boolean().default(false), allowBackorder: z.boolean().default(false),
 });
-export const editProduct = productFields.partial().refine(nonEmpty);
+export const editProduct = productFields.partial().extend({ expectedUpdatedAt: z.iso.datetime().optional() })
+  .refine(value => Object.keys(value).some(key => key !== 'expectedUpdatedAt'));
 export const publish = z.strictObject({ published: z.boolean() });
 export const stockAdjustment = z.strictObject({
   adjustmentId: z.uuid(), delta: z.int().min(-maxStock).max(maxStock).refine(n => n !== 0),
@@ -51,7 +52,7 @@ const rupees = z.string().regex(/^\d{1,9}(?:\.\d{1,2})?$/).transform(value => {
   const [whole, fraction = ''] = value.split('.');
   return Number(whole) * 100 + Number(fraction.padEnd(2,'0'));
 }).pipe(money);
-export const listing = z.strictObject({
+const listingFields = {
   page: pageNumber.default(1), limit: pageNumber.pipe(z.number().max(100)).default(24),
   q: z.string().trim().min(1).max(100).optional(), category: slug.optional(), subcategory: slug.optional(),
   brand: z.string().max(512).transform(value => value.split(',')).pipe(z.array(slug).min(1).max(16)).optional(),
@@ -59,8 +60,14 @@ export const listing = z.strictObject({
   inStock: z.stringbool({ truthy: ['true'], falsy: ['false'] }).optional(),
   deal: z.stringbool({ truthy: ['true'], falsy: ['false'] }).optional(),
   minPrice: rupees.optional(), maxPrice: rupees.optional(),
-}).refine(v => v.minPrice === undefined || v.maxPrice === undefined || v.minPrice <= v.maxPrice);
+};
+const validPriceRange = (v: { minPrice?: number; maxPrice?: number }) => v.minPrice === undefined || v.maxPrice === undefined || v.minPrice <= v.maxPrice;
+export const listing = z.strictObject(listingFields).refine(validPriceRange);
+export const adminListing = z.strictObject({ ...listingFields,
+  publication: z.enum(['published','draft','archived']).optional(),
+  stock: z.enum(['in','low','out']).optional(),
+}).refine(validPriceRange);
 export type CategoryInput = z.infer<typeof createCategory>;
 export type ProductInput = z.infer<typeof createProduct>;
-export type Listing = z.infer<typeof listing>;
+export type Listing = z.infer<typeof adminListing>;
 export type Adjustment = z.infer<typeof stockAdjustment>;

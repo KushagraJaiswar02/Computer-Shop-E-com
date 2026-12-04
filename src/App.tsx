@@ -46,6 +46,7 @@ import { AdminCategoriesBrandsPage } from './pages/admin/AdminCategoriesBrandsPa
 import { AdminOrdersPage } from './pages/admin/AdminOrdersPage';
 import { AdminEnquiriesPage } from './pages/admin/AdminEnquiriesPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
+import { GamingPage } from './pages/GamingPage';
 
 export const App: React.FC = () => {
   return (
@@ -56,6 +57,7 @@ export const App: React.FC = () => {
           <Routes>
             {/* Customer Storefront Routes */}
             <Route element={<ResponsiveStoreLayout />}>
+              <Route path="gaming" element={<GamingPage />} />
               <Route index element={<ResponsivePage screen="home" desktop={<HomePage />} />} />
               <Route path="shop" element={<ResponsivePage screen="shop" desktop={<ShopPage />} />} />
               <Route path="categories" element={<ResponsivePage screen="categories" desktop={<ShopPage />} />} />

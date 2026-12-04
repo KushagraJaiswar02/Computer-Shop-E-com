@@ -25,10 +25,13 @@ export class ExpiryWorker {
 }
 export function startExpiryWorker(connection: Connection) {
   const worker = new ExpiryWorker(connection);
+  return startSweep(() => worker.sweep(),'order_expiry_scan_failed');
+}
+export function startSweep(sweep:()=>Promise<unknown>, failureEvent:string) {
   let stopped = false, timer: NodeJS.Timeout | undefined;
   async function tick() {
-    try { await worker.sweep(); }
-    catch { console.error({ event:'order_expiry_scan_failed' }); }
+    try { await sweep(); }
+    catch { console.error({ event:failureEvent }); }
     if (!stopped) { timer = setTimeout(() => { running = tick(); },30000); timer.unref(); }
   }
   let running = tick();

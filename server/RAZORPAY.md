@@ -1,0 +1,40 @@
+# Razorpay Test Mode payments
+
+## Local configuration
+
+1. Sign in to the Razorpay Dashboard as an Owner or Admin and switch to **Test Mode**.
+2. Open **Account & Settings → Website and app settings → API Keys → Generate Key**. Save the Test Key ID and Key Secret securely when displayed. If the account already uses test keys, use the existing authorized credentials to avoid rotating a shared key. [API key instructions](https://razorpay.com/docs/payments/dashboard/account-settings/api-keys/)
+3. Choose a separate high-entropy webhook secret in your password manager. Keep it for the Test Mode webhook endpoint.
+4. In the server's ignored `.env` file, add the four entries shown in `.env.example`. Set `RAZORPAY_MODE=test`, `RAZORPAY_KEY_ID` to the generated test ID, `RAZORPAY_KEY_SECRET` to the matching secret, and `RAZORPAY_WEBHOOK_SECRET` to the independent secret. Keep these entries in the backend environment. Restart the backend to reload configuration.
+5. Select automatic payment capture in the Test Mode capture settings. An authorization alone leaves the shop order pending. [Capture settings](https://razorpay.com/blog/capture-settings-manage-failed-transactions)
+6. Open **Account & Settings → Website and app settings → Webhooks → Add New Webhook**. Enter your public HTTPS staging origin followed by `/api/webhooks/razorpay`, the configured webhook secret and an alert email. Select **payment.captured**, **payment.failed**, **refund.created**, **refund.processed** and **refund.failed**. Click **Create Webhook**. The proxy must preserve the uncompressed JSON body, signature and event ID. [Dashboard instructions](https://razorpay.com/docs/webhooks/setup-edit-payments/)
+
+Omitting the whole group preserves reservation-only checkout. Partial, live, or shared-secret configurations fail validation.
+
+## Checkout and recovery
+
+The React checkout obtains a server quote and submits the cart using its existing retry key. Stock reservation, order insertion, and revision-conditioned cart clearing commit together. The backend then claims a Razorpay order binding, reads its amount and currency from the stored shop order, and uses the shop UUID as the provider receipt. A unique binding and 30-second lease protect creation. A retry looks up the receipt before reissuing the same request. Provider errors leave an order that the customer can revisit, retry, or cancel before expiry.
+
+The frontend loads the official HTTPS Checkout script on demand and receives only its public key, provider order ID, INR amount and currency. No frontend environment keys are required. If staging enforces a page CSP, allow the official Checkout script and required Razorpay frames/connections. On callback the backend checks ownership, CSRF, the signature using the stored provider ID, and the amount, currency, order ID and capture status fetched from Razorpay. The page refreshes the authoritative order after dismissal, failure or verification. [Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/)
+
+A signed captured webhook can complete payment when the callback disappears. Receipt processing checks exact raw-body HMAC, stores a digest and normalized fields, and retries unfinished receipts. Browser verification and webhook processing share the internal confirmation boundary. Capture consumes reserved stock in the confirmation transaction. Shipment consumes only historical active reservations. Failed attempts leave the hold intact until cancellation or expiry. A capture that loses to expiry or cancellation creates a reconciliation record. Staff should match the provider payment and shop order and arrange the remedy.
+
+## Cancellation and full refunds
+
+Eligible pre-shipment cancellations restore units and queue the full refund in one transaction. Accepted sellable whole-order returns also queue the full amount. The recovery worker sends an invariant request body with the shop UUID as the refund idempotency key. SDK 2.9.8 filters custom headers, so this request uses Razorpay's official REST endpoint. A creation acknowledgement leaves the refund pending. A later signed event or separate provider fetch establishes processed or failed status. Processed describes Razorpay's state. Partial refunds, automated handling of late captures, and replacement requests for terminal failed refunds are outside this workflow. [Refund idempotency](https://razorpay.com/docs/api/refunds/normal-refunds-idempotent/)
+
+## Endpoints and records
+
+- Checkout preview advertises availability. Checkout returns the committed order and available provider parameters. Authenticated POSTs to `/api/orders/:id/payment` and `/api/orders/:id/payment/verify` resume payment and verify a Checkout response. Customer order detail includes payment and refund status.
+- The public POST receiver at `/api/webhooks/razorpay` precedes JSON parsing. All customer payment writes use session authentication, owner scope, CSRF, origin validation and quotas.
+- The staff Orders page uses `GET /api/admin/orders` and `GET /api/admin/orders/:id` for live orders, provider references, recent attempts, refund status, and timestamps. Other admin widgets can still use demonstration data.
+- Payment records live outside the order so retry/event history can grow separately. `razorpayOrders` uses the shop order ID as primary key and has a unique sparse provider-order index. `razorpayPayments` keys attempts by provider payment ID and indexes shop order and recovery state. `razorpayEvents` keys signed receipts by event ID. `razorpayRefunds` keys jobs by shop order with unique payment and provider refund references. Worker indexes support bounded batch polling.
+- Use a dedicated test merchant/database. Keep the credentials configured while payments and refunds are outstanding. Monitor repeated receipt failures, refund backlog and reconciliation records. The order detail view shows the latest 20 attempts.
+
+## Test and release
+
+From the repository root run `pnpm --filter @compshop/server run build`, then `node --test server/test/razorpay.test.mjs` for offline unit tests. Set `MONGODB_TEST_PORT` to a disposable local replica-set primary for `node --test server/test/*.test.mjs`. The harness creates and drops isolated test databases. Set `CHROMIUM_PATH` to a Chromium executable and run `node --test scripts/test-checkout-browser.mjs`. Browser tests substitute the Checkout script and SDK at the provider boundary.
+
+Before inviting test customers, use the real Test Mode credentials on the HTTPS staging site. Match the shop order and Razorpay IDs, capture amount, failed attempt, browser-loss webhook delivery, paid cancellation and full processed refund in the Dashboard and staff Orders page. Redeliver a webhook and verify stock and refund counts stay stable.
+
+Live Mode requires a separate reviewed rollout, isolated live credentials and data, verified capture/refund operations, alerts and reconciliation ownership, and repeated staging acceptance. The configuration validator rejects live mode and live key IDs.

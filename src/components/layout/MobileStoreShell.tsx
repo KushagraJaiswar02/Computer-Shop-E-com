@@ -1,12 +1,13 @@
 import React from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Home, LayoutGrid, ShoppingCart, Heart, UserRound, Search, GitCompareArrows, Moon, Sun } from 'lucide-react';
+import { Home, LayoutGrid, ShoppingCart, Heart, UserRound, Search, GitCompareArrows, Gamepad2, Moon, Sun } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useAuth } from '../../features/account/useAuth';
 import './mobile-store.css';
 
 const tabs = [
   { to: '/', label: 'Home', Icon: Home, end: true },
+  { to: '/gaming', label: 'Gaming', Icon: Gamepad2 },
   { to: '/categories', label: 'Categories', Icon: LayoutGrid },
   { to: '/cart', label: 'Cart', Icon: ShoppingCart },
   { to: '/wishlist', label: 'Wishlist', Icon: Heart },

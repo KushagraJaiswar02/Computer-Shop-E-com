@@ -68,7 +68,7 @@ export function AdminList<T extends { id: string }>({ title, description, rows, 
   </div>;
 }
 const tips: Record<string, string[]> = {
-  products: ['Search by product name, brand or your stock code (SKU).', 'Use the stock filter to find items that need ordering.', 'Archive removes a product from the shop. You can restore it later.', 'Use + and − to adjust stock by one unit.'],
+  products: ['Search by product name, brand or your stock code (SKU).', 'Use the stock filter to find items that need ordering.', 'Archive removes a product from the shop.', 'New products can be created as drafts or published.'],
   archive: ['Archived products are hidden from the shop.', 'Restore puts a product back with its saved details.', 'Permanent deletion cannot be undone. Type DELETE to confirm.'],
   orders: ['Search by order number or customer name.', 'Open an order to see the delivery address and every item.', 'Use the status filter to find new orders.'],
   enquiries: ['Search customer names, email addresses or messages.', 'Open enquiries are New or In Review.', 'Open an enquiry to see the message, budget and contact details.'],

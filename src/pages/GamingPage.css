@@ -1,0 +1,151 @@
+/* Hallmark · v2.0.0 · Lumen adapted to the store’s amber tokens · signature: live gaming laptop imagery */
+/* Hallmark · pre-emit critique: P4 H5 E4 S4 R5 V4 · weakest: category specificity; taxonomy gaps are stated inline */
+.gaming-page {
+  --game-bg: 14 17 18;
+  --game-panel: 21 25 26;
+  --game-panel-raised: 28 33 34;
+  --game-line: 55 62 62;
+  --game-ink: 239 240 234;
+  --game-muted: 166 173 170;
+  --game-amber: 236 164 74;
+  --game-amber-ink: 27 22 17;
+  --color-background: var(--game-bg);
+  --color-surface: var(--game-panel);
+  --color-surface-elevated: var(--game-panel-raised);
+  --color-surface-soft: var(--game-panel-raised);
+  --color-border: var(--game-line);
+  --color-text: var(--game-ink);
+  --color-text-muted: var(--game-muted);
+  --color-primary: var(--game-amber);
+  --color-primary-hover: 247 184 102;
+  --color-on-primary: var(--game-amber-ink);
+  --color-accent-text: var(--game-amber);
+  --color-price: var(--game-ink);
+  --color-discount-badge: var(--game-amber);
+  --color-focus-ring: var(--game-amber);
+  --color-success: 135 190 147;
+  --color-success-text: 157 207 166;
+  --color-warning: var(--game-amber);
+  --color-warning-text: var(--game-amber);
+  --color-danger: 230 130 119;
+  --color-danger-text: 241 157 146;
+  background: rgb(var(--game-bg));
+  color: rgb(var(--game-ink));
+  font-family: var(--font-body);
+  overflow-x: clip;
+}
+.gaming-page * { box-sizing: border-box; }
+.gaming-wrap { width: min(100% - 48px, 1280px); margin-inline: auto; padding: 28px 0 72px; }
+.gaming-hero { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); min-height: 500px; align-items: center; gap: 32px; }
+.gaming-hero-copy { min-width: 0; padding: 24px 0 32px; }
+.gaming-mark { display: inline-flex; align-items: center; gap: 8px; color: rgb(var(--game-amber)); font-size: 13px; font-weight: 650; }
+.gaming-hero h1 { max-width: 660px; margin: 24px 0 16px; color: rgb(var(--game-ink)); font: 700 clamp(42px, 5vw, 72px)/1.02 var(--font-heading); letter-spacing: -.065em; overflow-wrap: break-word; text-wrap: balance; }
+.gaming-hero-copy > p { max-width: 48ch; margin: 0; color: rgb(var(--game-muted)); font-size: 17px; line-height: 1.65; }
+.gaming-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 28px; }
+.gaming-action { display: inline-flex; min-height: 48px; align-items: center; justify-content: center; gap: 12px; padding: 0 16px; border: 1px solid rgb(var(--game-line)); border-radius: 4px; color: rgb(var(--game-ink)); font-size: 13px; font-weight: 650; text-decoration: none; }
+.gaming-action-primary { border-color: rgb(var(--game-amber)); background: rgb(var(--game-amber)); color: rgb(var(--game-amber-ink)); }
+.gaming-action-secondary { background: rgb(var(--game-panel)); }
+.gaming-action:hover,.gaming-shortcuts a:hover,.gaming-section-head > a:hover { border-color: rgb(var(--game-amber)); color: rgb(var(--game-amber)); }
+.gaming-action-primary:hover { color: rgb(var(--game-amber-ink)); background: rgb(var(--color-primary-hover)); }
+.gaming-hero-image { position: relative; min-width: 0; height: min(44vw, 500px); min-height: 330px; background: rgb(var(--game-panel-raised)); }
+.gaming-hero-image::after { position: absolute; inset: 45% 0 0; background: linear-gradient(0deg, rgb(var(--game-bg) / .82), rgb(var(--game-bg) / 0)); content: ''; pointer-events: none; }
+.gaming-hero-image img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.gaming-image-caption { position: absolute; z-index: 1; right: 16px; bottom: 16px; left: 16px; display: flex; justify-content: space-between; gap: 16px; color: rgb(var(--game-ink)); font-size: 12px; }
+.gaming-image-caption span:last-child { color: rgb(var(--game-muted)); }
+.gaming-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 0 24px; border-top: 1px solid rgb(var(--game-line)); border-bottom: 1px solid rgb(var(--game-line)); }
+.gaming-shortcuts a { display: inline-flex; min-height: 40px; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid rgb(var(--game-line)); border-radius: 3px; color: rgb(var(--game-ink)); font-size: 12px; text-decoration: none; }
+.gaming-section { padding-top: 64px; }
+.gaming-section-head { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
+.gaming-section-head h2,.gaming-discovery h2,.gaming-deals h2 { margin: 8px 0 0; color: rgb(var(--game-ink)); font: 650 clamp(26px, 3vw, 38px)/1.12 var(--font-heading); letter-spacing: -.045em; overflow-wrap: break-word; min-width: 0; text-wrap: balance; }
+.gaming-kicker { color: rgb(var(--game-amber)); font-size: 12px; font-weight: 600; }
+.gaming-section-head > a { display: inline-flex; min-height: 40px; align-items: center; gap: 8px; color: rgb(var(--game-muted)); font-size: 12px; text-decoration: none; }
+.gaming-category-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+.gaming-category-card { position: relative; display: flex; min-width: 0; min-height: 185px; align-items: end; padding: 16px; border: 1px solid rgb(var(--game-line)); background: rgb(var(--game-panel)); color: rgb(var(--game-ink)); text-decoration: none; isolation: isolate; }
+.gaming-category-card::before { position: absolute; z-index: -1; inset: 0; background: linear-gradient(0deg, rgb(var(--game-bg) / .94), rgb(var(--game-bg) / .08) 78%); content: ''; }
+.gaming-category-card > img { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; opacity: .72; }
+.gaming-category-copy { display: grid; max-width: 48ch; gap: 4px; min-width: 0; }
+.gaming-category-copy strong { font: 650 20px/1.18 var(--font-heading); overflow-wrap: break-word; }
+.gaming-category-copy small { color: rgb(var(--game-muted)); font-size: 12px; line-height: 1.5; }
+.gaming-category-arrow { position: absolute; right: 16px; bottom: 17px; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid rgb(var(--game-line)); border-radius: 50%; color: rgb(var(--game-ink)); }
+.gaming-category-card:hover { border-color: rgb(var(--game-amber)); }
+.gaming-category-card:hover .gaming-category-arrow { border-color: rgb(var(--game-amber)); color: rgb(var(--game-amber)); }
+.gaming-category-wide { grid-column: span 6; min-height: 232px; }
+.gaming-category-standard { grid-column: span 3; }
+.gaming-data-note { max-width: 72ch; margin: 16px 0 0; color: rgb(var(--game-muted)); font-size: 12px; line-height: 1.55; }
+.gaming-count { color: rgb(var(--game-muted)); font-size: 13px; }
+.gaming-product-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.gaming-page .product-card { border-color: rgb(var(--game-line)); background: rgb(var(--game-panel)); color: rgb(var(--game-ink)); }
+.gaming-page .product-card > div:first-child { border-color: rgb(var(--game-line)); background: rgb(var(--game-panel-raised)); }
+.gaming-empty { display: flex; min-height: 136px; align-items: center; gap: 16px; padding: 20px 0; border-top: 1px solid rgb(var(--game-line)); border-bottom: 1px solid rgb(var(--game-line)); color: rgb(var(--game-amber)); }
+.gaming-empty > div { flex: 1; min-width: 0; }
+.gaming-empty h3 { margin: 0; color: rgb(var(--game-ink)); font-size: 17px; }
+.gaming-empty p { max-width: 62ch; margin: 8px 0 0; color: rgb(var(--game-muted)); font-size: 13px; line-height: 1.55; }
+.gaming-empty a { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; color: rgb(var(--game-amber)); font-size: 12px; text-decoration: none; }
+.gaming-discovery { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 48px; padding: 72px 0; border-top: 1px solid rgb(var(--game-line)); border-bottom: 1px solid rgb(var(--game-line)); }
+.gaming-discovery-intro p { max-width: 48ch; margin: 16px 0 0; color: rgb(var(--game-muted)); font-size: 14px; line-height: 1.6; }
+.gaming-discovery-list { display: grid; }
+.gaming-discovery-list a { display: grid; grid-template-columns: 36px minmax(0, 1fr) 20px; align-items: center; gap: 16px; min-height: 78px; border-bottom: 1px solid rgb(var(--game-line)); color: rgb(var(--game-ink)); text-decoration: none; }
+.gaming-discovery-list a:first-child { border-top: 1px solid rgb(var(--game-line)); }
+.gaming-discovery-index { color: rgb(var(--game-amber)); font-size: 12px; }
+.gaming-discovery-copy { display: grid; min-width: 0; gap: 4px; }
+.gaming-discovery-copy strong { font-size: 14px; }
+.gaming-discovery-copy small { color: rgb(var(--game-muted)); font-size: 12px; line-height: 1.45; }
+.gaming-discovery-list a:hover { color: rgb(var(--game-amber)); }
+.gaming-deals { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: center; gap: 40px; }
+.gaming-deals-copy > p { max-width: 48ch; color: rgb(var(--game-muted)); font-size: 14px; line-height: 1.55; }
+.gaming-bundle-note { display: flex; align-items: start; gap: 8px; margin-top: 20px; color: rgb(var(--game-amber)); font-size: 12px; line-height: 1.5; }
+.gaming-bundle-note span { color: rgb(var(--game-muted)); }
+.gaming-deals-rule { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; padding: 20px 0; border-top: 1px solid rgb(var(--game-line)); border-bottom: 1px solid rgb(var(--game-line)); color: rgb(var(--game-muted)); font-size: 12px; }
+.gaming-deal-products { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.gaming-builder { display: flex; align-items: center; justify-content: space-between; gap: 28px; margin-top: 72px; padding: clamp(24px, 5vw, 56px); border-top: 1px solid rgb(var(--game-amber)); background: rgb(var(--game-panel)); }
+.gaming-builder h2 { margin: 8px 0; color: rgb(var(--game-ink)); font: 700 clamp(32px, 4vw, 54px)/1.04 var(--font-heading); letter-spacing: -.055em; overflow-wrap: break-word; text-wrap: balance; }
+.gaming-builder p { max-width: 52ch; margin: 0; color: rgb(var(--game-muted)); font-size: 14px; line-height: 1.55; }
+.gaming-builder button { min-height: 48px; padding: 0 16px; border: 1px solid rgb(var(--game-line)); border-radius: 3px; background: rgb(var(--game-panel-raised)); color: rgb(var(--game-muted)); font: 600 12px var(--font-body); }
+.gaming-builder button:disabled { cursor: not-allowed; opacity: .85; }
+.gaming-status { width: min(100% - 36px, 1200px); margin: 0 auto; padding: 48px 0; color: rgb(var(--game-ink)); }
+.gaming-status button { margin-left: 8px; color: rgb(var(--game-amber)); text-decoration: underline; }
+.gaming-page :is(a,button):focus-visible { outline: 2px solid rgb(var(--game-amber)); outline-offset: 3px; }
+.gaming-page a:active { transform: translateY(1px); }
+@media (max-width: 900px) {
+  .gaming-hero { min-height: 420px; gap: 24px; }
+  .gaming-category-wide { grid-column: span 6; }
+  .gaming-category-standard { grid-column: span 4; }
+  .gaming-product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gaming-discovery,.gaming-deals { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 28px; }
+}
+@media (max-width: 640px) {
+  .gaming-wrap { width: min(100% - 32px, 1280px); padding: 8px 0 40px; }
+  .gaming-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .gaming-hero-copy { padding: 24px 0 0; }
+  .gaming-hero h1 { margin: 16px 0 12px; font-size: clamp(40px, 12vw, 56px); }
+  .gaming-hero-copy > p { max-width: 38ch; font-size: 15px; }
+  .gaming-actions { margin-top: 20px; }
+  .gaming-action { min-height: 46px; padding: 0 12px; font-size: 12px; }
+  .gaming-hero-image { height: 67vw; min-height: 230px; max-height: 340px; }
+  .gaming-shortcuts { flex-wrap: nowrap; margin-inline: -16px; padding: 16px; overflow-x: auto; scrollbar-width: thin; }
+  .gaming-shortcuts a { flex: 0 0 auto; }
+  .gaming-section { padding-top: 44px; }
+  .gaming-section-head { align-items: start; margin-bottom: 16px; }
+  .gaming-section-head h2,.gaming-discovery h2,.gaming-deals h2 { font-size: 27px; }
+  .gaming-section-head > a { max-width: 120px; font-size: 11px; }
+  .gaming-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .gaming-category-wide,.gaming-category-standard { grid-column: span 1; min-height: 168px; padding: 12px; }
+  .gaming-category-wide:first-child { grid-column: span 2; min-height: 192px; }
+  .gaming-category-copy strong { font-size: 16px; }
+  .gaming-category-copy small { font-size: 11px; }
+  .gaming-category-arrow { right: 10px; bottom: 10px; width: 29px; height: 29px; }
+  .gaming-data-note { font-size: 11px; }
+  .gaming-product-grid { gap: 8px; }
+  .gaming-empty { align-items: start; flex-wrap: wrap; gap: 12px; }
+  .gaming-empty a { margin-left: 36px; }
+  .gaming-discovery,.gaming-deals { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 48px 0; }
+  .gaming-discovery-intro p { font-size: 13px; }
+  .gaming-discovery-list a { min-height: 72px; }
+  .gaming-deal-products { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gaming-builder { align-items: start; flex-direction: column; gap: 24px; margin-top: 48px; padding: 24px 16px; }
+  .gaming-builder h2 { font-size: 38px; }
+  .gaming-builder button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gaming-page *, .gaming-page *::before, .gaming-page *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

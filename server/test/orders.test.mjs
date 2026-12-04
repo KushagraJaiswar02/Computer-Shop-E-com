@@ -8,6 +8,7 @@ import { Orders } from '../dist/orders/service.js';
 import { ExpiryWorker } from '../dist/orders/worker.js';
 import { Carts } from '../dist/cart/service.js';
 import { Catalog } from '../dist/catalog/service.js';
+import { checkoutInput } from '../dist/orders/model.js';
 
 const address = { fullName:'Test Buyer',street:'1 Main Road',city:'Pune',state:'MH',postalCode:'411001',phone:'9123456789' };
 test('checkout inventory and order contracts',liveOptions,async t => {
@@ -23,7 +24,7 @@ test('checkout inventory and order contracts',liveOptions,async t => {
       createdAt:new Date(),updatedAt:new Date()});
     return id;
   };
-  const input = async (owner,method='cod') => ({checkoutRequestId:randomUUID(),quoteFingerprint:(await orders.preview(owner)).quoteFingerprint,
+  const input = async (owner,method='online') => ({checkoutRequestId:randomUUID(),quoteFingerprint:(await orders.preview(owner)).quoteFingerprint,
     paymentMethod:method,shippingAddress:address});
   const balances = async id => {const p=await products.findOne({_id:id});return [p.stock,p.reserved??0];};
   const due = id => rows.updateOne({_id:id},{$set:{'reservation.expiresAt':new Date(0)}});
@@ -33,6 +34,28 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     const {order}=await orders.checkout(owner,await input(owner,'online'));
     return {owner,id,order};
   };
+  const verify = order => orders.acceptVerifiedPayment({orderId:order.id,amountMinor:order.totalMinor,reference:randomUUID(),currency:'INR'});
+  await t.test('online is the only accepted checkout method',async()=>{
+    const valid={checkoutRequestId:randomUUID(),quoteFingerprint:'0'.repeat(64),paymentMethod:'online',shippingAddress:address};
+    assert.equal(checkoutInput.safeParse(valid).success,true);
+    for(const paymentMethod of ['cod',undefined,'offline']){
+      const candidate={...valid};
+      if(paymentMethod===undefined)delete candidate.paymentMethod;else candidate.paymentMethod=paymentMethod;
+      assert.equal(checkoutInput.safeParse(candidate).success,false);
+    }
+  });
+  await t.test('historical COD orders remain readable',async()=>{
+    const id=randomUUID(), owner=customer(), now=new Date();
+    await rows.insertOne({_id:id,customerId:owner,checkoutRequestId:randomUUID(),requestFingerprint:'legacy',cartRevision:1,
+      status:'delivered',paymentMethod:'cod',paymentStatus:'cash_collected',cashCollectedAt:now,
+      shippingAddress:address,reservation:{state:'consumed',expiresAt:null},
+      items:[{productId:'legacy-board',sku:'LEGACY',name:'Legacy Board',quantity:1,unitPriceMinor:10000,lineTotalMinor:10000}],
+      currency:'INR',subtotalMinor:10000,totalMinor:10000,createdAt:now,updatedAt:now,confirmedAt:now,shippedAt:now,deliveredAt:now});
+    const order=await orders.detail(id,owner);
+    assert.equal(order.paymentMethod,'cod');
+    assert.equal(order.paymentStatus,'cash_collected');
+    assert.equal(order.cashCollectedAt.toISOString(),now.toISOString());
+  });
   await t.test('preview and checkout reject empty, unavailable, short, changed-price and changed-revision carts',async()=>{
     const owner=customer(),id=await product();
     assert.equal((await orders.preview(owner)).canCheckout,false);
@@ -52,7 +75,7 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     }
     assert.equal(await rows.countDocuments({customerId:owner}),0);
   });
-  await t.test('multi-item COD, duplicate and lost-response retries, immutable snapshots, lifecycle and cash collection',async()=>{
+  await t.test('online reservation, duplicate and lost-response retries, immutable snapshots and fulfilment guard',async()=>{
     const a=await product(), b=await product();
     await carts.set(alice,a,2,true);await carts.set(alice,b,1,true);
     const request=await input(alice);
@@ -60,9 +83,9 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     assert.equal(pair.filter(r=>r.created).length,1);
     const {order}=pair[0],id=order.id;
     assert.deepEqual(await balances(a),[8,2]);assert.deepEqual(await balances(b),[9,1]);
-    assert.equal(order.totalMinor,37035);assert.equal(order.expiresAt,null);assert.equal(order.paymentStatus,'pending');
+    assert.equal(order.totalMinor,37035);assert.ok(order.expiresAt);assert.equal(order.status,'awaiting_payment');assert.equal(order.paymentStatus,'pending');
     assert.equal((await orders.checkout(alice,request)).order.id,id);
-    await assert.rejects(orders.checkout(alice,{...request,paymentMethod:'online'}),{status:409});
+    await assert.rejects(orders.checkout(alice,{...request,paymentMethod:'cod'}),{status:400});
     assert.equal((await db.collection('carts').findOne({_id:alice})).lines.length,0);
     await products.updateOne({_id:a},{$set:{name:'Replacement',priceMinor:9}});
     assert.equal((await orders.detail(id,alice)).items.find(i=>i.productId===a).name,'Board');
@@ -70,16 +93,17 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     await assert.rejects(orders.detail(id,bob),{status:404});
     await assert.rejects(orders.cancel(id,bob),{status:404});
     assert.equal((await orders.list(1,10,bob)).total,0);
-    await orders.expire(id);
-    await orders.fulfil(id,'processing','admin');assert.deepEqual(await balances(a),[8,2]);
+    await assert.rejects(orders.fulfil(id,'processing','admin'),{status:409});
+    const payment={orderId:id,amountMinor:order.totalMinor,reference:randomUUID(),currency:'INR'};
+    await orders.acceptVerifiedPayment(payment);
+    await orders.fulfil(id,'processing','admin');assert.deepEqual(await balances(a),[8,0]);
     await orders.fulfil(id,'shipped','admin');assert.deepEqual(await balances(a),[8,0]);
     await assert.rejects(orders.cancel(id,alice),{status:409});
-    assert.equal((await orders.fulfil(id,'delivered','admin')).paymentStatus,'pending');
-    assert.equal((await orders.fulfil(id,'cash_collected','admin')).paymentStatus,'cash_collected');
+    assert.equal((await orders.fulfil(id,'delivered','admin')).paymentStatus,'paid');
     assert.equal(await audit.countDocuments({orderId:id}),4);
     await Promise.all([orders.receiveReturn(id,'customer_return','admin'),orders.receiveReturn(id,'customer_return','admin')]);
     const returned=await orders.detail(id,alice);
-    assert.equal(returned.status,'returned');assert.equal(returned.paymentStatus,'cash_collected');
+    assert.equal(returned.status,'returned');assert.equal(returned.paymentStatus,'paid');
     assert.deepEqual(await balances(a),[10,0]);assert.deepEqual(await balances(b),[10,0]);
     assert.equal(await audit.countDocuments({orderId:id,action:'order.return'}),2);
   });
@@ -103,10 +127,11 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     await assert.rejects(catalog.adjustStock('admin',id,{delta:1,reason:'delivery',adjustmentId:randomUUID()}),{status:409});
     await catalog.adjustStock('admin',id,{delta:-1,reason:'correction',adjustmentId:randomUUID()});
     await catalog.setPublication('admin',id,false,true);
+    await verify(order);
     await orders.fulfil(order.id,'processing','admin');
     await Promise.all([orders.cancel(order.id,owner),orders.cancel(order.id,owner)]);
     assert.deepEqual(await balances(id),[999999,0]);
-    assert.equal(await audit.countDocuments({orderId:order.id,action:'order.release'}),1);
+    assert.equal(await audit.countDocuments({orderId:order.id,action:'order.return'}),1);
   });
   await t.test('admin removal races checkout for the final available unit',async()=>{
     const owner=customer(),id=await product(1);
@@ -125,12 +150,13 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     const owner=customer(),id=await product(1);
     await carts.set(owner,id,1,true);
     const {order}=await orders.checkout(owner,await input(owner));
+    await verify(order);
     await orders.fulfil(order.id,'processing','admin');
     const results=await Promise.allSettled([orders.fulfil(order.id,'shipped','admin'),orders.cancel(order.id,owner)]);
     assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
     const stored=await rows.findOne({_id:order.id});
     assert.deepEqual(await balances(id),[stored.status==='shipped'?0:1,0]);
-    assert.equal(await audit.countDocuments({orderId:order.id}),2);
+    assert.equal(await audit.countDocuments({orderId:order.id}),stored.status==='shipped'?2:3);
   });
   await t.test('failure on second inventory write rolls back the whole checkout',async t=>{
     const owner=customer(),ids=[await product(),await product()].sort();
@@ -173,7 +199,7 @@ test('checkout inventory and order contracts',liveOptions,async t => {
       if(expired)await due(order.id);
       const results=await Promise.allSettled([orders.acceptVerifiedPayment(payment),orders.expire(order.id)]);
       assert.equal(results[0].status,expired?'rejected':'fulfilled');
-      assert.deepEqual(await balances(id),expired?[2,0]:[1,1]);
+      assert.deepEqual(await balances(id),expired?[2,0]:[1,0]);
       const stored=await rows.findOne({_id:order.id});
       assert.equal(stored.status,expired?'expired':'confirmed');assert.equal(stored.paymentStatus,expired?'expired':'paid');
       if(!expired)assert.equal((await orders.acceptVerifiedPayment(payment)).id,order.id);

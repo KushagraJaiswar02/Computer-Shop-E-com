@@ -6,11 +6,13 @@ import { useAuth } from '../account/useAuth';
 import { useCart } from '../cart/useCart';
 import { amount, message, useLoad, type Item, type Order } from './Orders';
 
-type Preview = { items:Item[]; issues:{productId:string;reason:string}[]; changedPrices:string[];
+import { pay, type CheckoutOptions } from './razorpay';
+
+type Preview = { paymentEnabled:boolean; items:Item[]; issues:{productId:string;reason:string}[]; changedPrices:string[];
   totalMinor:number; quoteFingerprint:string; canCheckout:boolean };
 const fields = {fullName:'Full name',street:'Street address',city:'City',state:'State',postalCode:'Postal code',phone:'Phone number'};
 type Address = Record<keyof typeof fields,string>;
-type Submission = { shippingAddress:Address; paymentMethod:'online'|'cod'; quoteFingerprint:string; checkoutRequestId:string };
+type Submission = { shippingAddress:Address; paymentMethod:'online'; quoteFingerprint:string; checkoutRequestId:string };
 const emptyAddress: Address = {fullName:'',street:'',city:'',state:'',postalCode:'',phone:''};
 
 export function CheckoutPage() {
@@ -23,7 +25,6 @@ function CheckoutForm({owner}:{owner:string}) {
     try { return JSON.parse(sessionStorage.getItem(storageKey)??'null'); }catch{return null;}
   });
   const [address,setAddress] = useState<Address>(pending?.shippingAddress??emptyAddress);
-  const [method,setMethod] = useState<Submission['paymentMethod']>(pending?.paymentMethod??'cod');
   const [error,setError] = useState(''), [busy,setBusy] = useState(false);
   const lock = useRef(false), mounted = useRef(true);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
@@ -35,12 +36,16 @@ function CheckoutForm({owner}:{owner:string}) {
     const invalid=Object.values(validateAddress({...address,isDefault:false}))[0];
     if(invalid){setError(invalid);return;}
     lock.current=true;setBusy(true);setError('');
-    const body = pending??{ shippingAddress:address,paymentMethod:method,quoteFingerprint:quote!.quoteFingerprint,checkoutRequestId:crypto.randomUUID() };
+    const body = pending??{ shippingAddress:address,paymentMethod:'online' as const,quoteFingerprint:quote!.quoteFingerprint,checkoutRequestId:crypto.randomUUID() };
     try {
       sessionStorage.setItem(storageKey,JSON.stringify(body));setPending(body);
-      const {order} = await api<{order:Order}>('/api/checkout','POST',body);
+      const {order,payment} = await api<{order:Order;payment?:CheckoutOptions|null}>('/api/checkout','POST',body);
       sessionStorage.removeItem(storageKey);
-      if(mounted.current){cart.refresh();navigate('/order-confirmation/'+order.id,{replace:true});}
+      let notice='';
+      if(mounted.current && payment) {
+        try { await pay(order.id,payment); } catch(e) { notice=message(e); }
+      } else if(payment===null) notice='Your order is saved. Retry payment from this page.';
+      if(mounted.current){cart.refresh();navigate('/order-confirmation/'+order.id,{replace:true,state:{notice}});}
     }catch(e){
       if(!mounted.current)return;
       if(e instanceof ApiError && [400,409].includes(e.status)){
@@ -66,11 +71,9 @@ function CheckoutForm({owner}:{owner:string}) {
           <input className="block w-full rounded border border-border bg-surface p-2" required value={address[key]}
             maxLength={key==='street'?240:key==='postalCode'?12:key==='phone'?32:key==='fullName'?80:100}
             onChange={e=>setAddress({...address,[key]:e.target.value})}/></label>)}</fieldset>
-      <fieldset disabled={busy||!!pending} className="space-y-2"><legend className="font-bold">Payment method</legend>
-        <label className="block"><input type="radio" name="method" checked={method==='cod'} onChange={()=>setMethod('cod')}/> Cash on delivery</label>
-        <label className="block"><input type="radio" name="method" checked={method==='online'} onChange={()=>setMethod('online')}/> Online payment</label>
-        {method==='online' && <p>Online payment is unavailable. You can reserve items for 15 minutes. No payment will be collected.</p>}</fieldset>
-      <button disabled={busy} className="rounded bg-accent px-4 py-2 font-semibold text-white">{busy?'Submitting…':pending?'Retry checkout':method==='cod'?'Place COD order':'Reserve for online payment'}</button>
+      <section className="space-y-2"><h2 className="font-bold">Online payment</h2>
+        {quote?.paymentEnabled ? <p>Pay using Razorpay Test Mode. Items are reserved for 15 minutes.</p> : <p>Online payment integration is not available yet. This will create a pending order and reserve items for 15 minutes. No payment will be collected.</p>}</section>
+      <button disabled={busy} className="rounded bg-accent px-4 py-2 font-semibold text-white">{busy?'Submitting…':pending?'Retry checkout':quote?.paymentEnabled?'Pay with Razorpay':'Continue to payment setup'}</button>
     </>}
   </form>;
 }

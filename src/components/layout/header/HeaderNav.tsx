@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, ChevronDown, ChevronRight, LayoutGrid, Menu } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronRight, Gamepad2, LayoutGrid, Menu } from 'lucide-react';
 import { useCategoryDirectory } from '../../../features/catalog/useCategoryDirectory';
 import { useMediaQuery } from '../../../hooks/useMediaQuery';
 import { MobileNavMenu } from './MobileNavMenu';
@@ -59,6 +59,8 @@ export const HeaderNav: React.FC = () => {
   };
 
   return (
+    <div className="primary-store-navigation">
+    <Link to="/gaming" className="gaming-nav-link" aria-label="Gaming section"><Gamepad2 aria-hidden="true"/><span>Gaming</span></Link>
     <div ref={rootRef} className="category-navigation" onKeyDown={event => {
       if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); closeMenu(true); }
     }} onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) closeMenu(); }} onPointerEnter={event => {
@@ -121,6 +123,6 @@ export const HeaderNav: React.FC = () => {
           </div>
         </nav>
       ) : <MobileNavMenu id={id} isOpen={open} onClose={() => closeMenu()} categories={categories} />)}
-    </div>
+    </div></div>
   );
 };

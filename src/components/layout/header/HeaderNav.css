@@ -1,4 +1,9 @@
 .category-navigation { flex-shrink: 0; }
+.primary-store-navigation { display:flex; align-items:center; gap:8px; }
+.gaming-nav-link { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px; padding:0 12px; border:1px solid var(--border-color); border-radius:var(--radius-md); color:var(--text-primary); background:var(--bg-surface); font-size:12px; font-weight:600; text-decoration:none; }
+.gaming-nav-link svg { width:16px; height:16px; }
+.gaming-nav-link:hover { color:var(--accent-primary); background:var(--bg-surface-secondary); }
+.gaming-nav-link:focus-visible { outline:2px solid var(--accent-primary); outline-offset:2px; }
 .category-nav-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 44px; padding: 0 12px; border: 1px solid var(--border-color); border-radius:var(--radius-md); background: var(--bg-surface); color: var(--text-primary); font-size: 12px; font-weight: 600; }
 .category-nav-trigger:hover,
 .category-nav-trigger[aria-expanded="true"] { background: var(--bg-surface-secondary); }
@@ -25,3 +30,4 @@
 .category-mobile-links a:hover { color: var(--accent-primary); }
 @keyframes category-menu-enter { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .category-mega-panel { animation: none; } }
+@media (max-width:1023px) { .gaming-nav-link { width:44px; padding:0; } .gaming-nav-link span { display:none; } }
