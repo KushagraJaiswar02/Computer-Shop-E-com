@@ -49,13 +49,14 @@ export class Carts {
       return { productId, quantity, product: p ? publicProduct(p, new Map()) : null, issue, lineTotalMinor,
         priceChanged: !!p && p.priceMinor !== observedPriceMinor, observedPriceMinor };
     });
-    return { currency: 'INR', items, subtotalMinor, savingsMinor };
+    return { revision:cart?.revision ?? 0, currency: 'INR', items, subtotalMinor, savingsMinor };
   }
 
-  async set(owner: string, productId: string, quantity: number, increment: boolean) {
+  async set(owner: string, productId: string, quantity: number, increment: boolean, expectedRevision?:number) {
     for (let attempt = 0; attempt < 16; attempt++) {
       const [cart, p] = await Promise.all([this.carts.findOne({ _id: owner }),
         this.products.findOne({ _id: productId, published: true, archived: false }, { projection: { stock: 1, priceMinor: 1 } })]);
+      if(expectedRevision!==undefined && (cart?.revision ?? 0)!==expectedRevision) throw new ApiError(409,'Cart changed. Refresh your cart before trying again.');
       if (!p) throw new ApiError(409, 'This product is unavailable.');
       const lines = cart?.lines ?? [];
       const index = lines.findIndex(line => line.productId === productId);
@@ -74,12 +75,15 @@ export class Carts {
         try { await this.carts.insertOne({ _id: owner, revision: 1, lines, createdAt: updatedAt, updatedAt }); return; }
         catch (error) { if (!(error instanceof MongoServerError && error.code === 11000)) throw error; }
       }
+      if(expectedRevision!==undefined) throw new ApiError(409,'Cart changed. Refresh your cart before trying again.');
     }
     throw new ApiError(409, 'Cart changed concurrently. Refresh and try again.');
   }
 
-  async remove(owner: string, productId?: string) {
+  async remove(owner: string, productId?: string, expectedRevision?:number) {
     const update = productId ? { $pull: { lines: { productId } } } : { $set: { lines: [] } };
-    await this.carts.updateOne({ _id: owner }, { ...update, $currentDate: { updatedAt: true }, $inc: { revision: 1 } });
+    if(expectedRevision===0 && !await this.carts.findOne({_id:owner},{projection:{_id:1}})) return;
+    const result=await this.carts.updateOne({ _id: owner, ...(expectedRevision===undefined ? {} : {revision:expectedRevision}) }, { ...update, $currentDate: { updatedAt: true }, $inc: { revision: 1 } });
+    if(expectedRevision!==undefined && !result.matchedCount) throw new ApiError(409,'Cart changed. Refresh your cart before trying again.');
   }
 }

@@ -70,7 +70,7 @@ test('authenticates exact webhook bytes before handing allowlisted data to the a
     seen.set(event.eventId,event);
     return 'recorded';
   } };
-  for (const status of ['failed','captured']) {
+  for (const status of ['authorized','failed','captured']) {
     const raw = Buffer.from(JSON.stringify({ event:'payment.' + status, created_at:12345, payload:{
       payment:{ entity:{ id:'pay_DEF', order_id:provider.id, amount:row.totalMinor, currency:'INR', status,
         email:'ignored@example.test' } },
@@ -86,4 +86,7 @@ test('authenticates exact webhook bytes before handing allowlisted data to the a
     assert.deepEqual(seen.get(status), { eventId:status, providerOrderId:provider.id, providerPaymentId:'pay_DEF',
       status, amountMinor:row.totalMinor, currency:'INR', occurredAtSeconds:12345 });
   }
+  const unsupported=Buffer.from(JSON.stringify({event:'order.paid',created_at:12345,payload:{}}));
+  await assert.rejects(api.receiveWebhook(unsupported,sign(keys.RAZORPAY_WEBHOOK_SECRET,unsupported),'unsupported',inbox), /Unsupported/);
+  assert.equal(seen.has('unsupported'),false);
 });

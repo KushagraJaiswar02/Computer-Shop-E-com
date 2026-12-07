@@ -6,6 +6,7 @@ export const argon2idHash = /^\$argon2id\$v=19\$m=65536,t=3,p=(?:1|4)\$[A-Za-z0-
 const publicProjection = {
   transform: (_document: unknown, result: Record<string, unknown>) => {
     delete result.passwordHash;
+    delete result.securityVersion;
   },
 };
 
@@ -16,6 +17,7 @@ const userSchema = new Schema({
     validate: (value: string) => accountEmail.safeParse(value).success,
   },
   passwordHash: { type: String, required: true, select: false, match: argon2idHash },
+  securityVersion: { type: String, select: false, match: /^[a-f0-9]{64}$/ },
   role: { type: String, enum: ['customer', 'admin'], required: true, default: 'customer' },
   isActive: { type: Boolean, required: true, default: true },
   emailVerified: { type: Boolean, required: true, default: false },

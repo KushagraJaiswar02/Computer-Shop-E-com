@@ -45,3 +45,11 @@
 .au-content{max-width:1920px}
 
 .admin-app :is(input,select,textarea):not(.au-search input){border-color:rgb(var(--color-control-border))}
+
+/* Keep long identifiers and controls within the mobile admin viewport. */
+@media(max-width:767px){
+  .admin-app .au-content,.admin-app .au-panel,.admin-app .au-activity{min-width:0;overflow-wrap:anywhere}
+  .admin-app .au-toolbar>*{max-width:100%;min-width:0}
+  .admin-app .au-activity{flex-wrap:wrap}
+  .admin-app .au-grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

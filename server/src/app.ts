@@ -1,4 +1,8 @@
 import { Payments } from './payments/service.js';
+import { adminOverview } from './admin/overview.js';
+import { customerSecurityRouter } from './auth/customerSecurityRoutes.js';
+import { adminCustomerRoutes } from './auth/adminCustomerRoutes.js';
+import { AdminCustomers } from './auth/adminCustomers.js';
 import { AdminPaymentReads } from './payments/admin.js';
 import { adminPayments } from './payments/adminRoutes.js';
 import { preparePayments } from './payments/records.js';
@@ -66,6 +70,9 @@ export async function createApp(env: Environment, connection: Connection, connec
   await prepareCatalog(connection.db!);
   await prepareCarts(connection.db!);
   await prepareOrders(connection.db!);
+  await connection.db!.collection('users').createIndex({role:1,createdAt:-1,_id:-1});
+  await connection.db!.collection('users').createIndex({role:1,name:1,_id:1});
+  await connection.db!.collection('customerSecurityAudit').createIndex({targetId:1,at:-1,_id:-1});
   const catalog = new Catalog(connection);
   const options = sessionOptions(env, await createSessionStore(connection));
   const loadSession = session(options);
@@ -81,9 +88,12 @@ export async function createApp(env: Environment, connection: Connection, connec
     next();
   });
   app.use('/api/checkout', checkoutRouter(orders, authenticate,paymentLimit,payments));
-  app.use('/api/orders', orderRouter(orders, authenticate,false,paymentLimit,payments));
-  app.use('/api/admin/orders', orderRouter(orders, authenticate,true,paymentLimit,payments));
+  app.use('/api/orders', orderRouter(orders, authenticate,false,paymentLimit,connection.db!,payments));
+  app.use('/api/admin/orders', orderRouter(orders, authenticate,true,paymentLimit,connection.db!,payments));
+  app.use('/api/admin/customer-security', customerSecurityRouter(connection,authenticate,env.NODE_ENV !== 'production'));
+  app.use('/api/admin/customers', adminCustomerRoutes(new AdminCustomers(connection.db!),authenticate,env.NODE_ENV !== 'production'));
   app.use('/api/admin', adminPayments(new AdminPaymentReads(connection.db!), authenticate));
+  app.use('/api/admin', adminOverview(connection.db!));
   app.use('/api/cart', cartRouter(new Carts(connection.db!), requireAuth(env.SESSION_SECRET, options.name, options.cookie)));
   app.use('/api/admin', adminCatalog(catalog, requireAuth(env.SESSION_SECRET, options.name, options.cookie)));
   app.use('/api', publicCatalog(catalog));

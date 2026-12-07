@@ -12,10 +12,10 @@ const providerOrder = z.object({
 });
 const payment = z.object({
   id: paymentId, order_id: orderId, amount: z.int().positive(), currency: z.literal('INR'),
-  status: z.enum(['captured', 'failed']), error_code:z.string().regex(/^[A-Z0-9_]{1,64}$/).nullish(),
+  status: z.enum(['authorized', 'captured', 'failed']), error_code:z.string().regex(/^[A-Z0-9_]{1,64}$/).nullish(),
 });
 const webhook = z.object({
-  event: z.enum(['payment.captured', 'payment.failed']),
+  event: z.enum(['payment.authorized', 'payment.captured', 'payment.failed']),
   created_at: z.int().nonnegative(),
   payload: z.object({ payment: z.object({ entity: payment }) }),
 });
@@ -30,7 +30,7 @@ export interface PaymentEvent {
   eventId: string;
   providerOrderId: string;
   providerPaymentId: string;
-  status: 'captured' | 'failed';
+  status: 'authorized' | 'captured' | 'failed';
   amountMinor: number;
   currency: 'INR';
   failureCode?:string;
@@ -96,6 +96,17 @@ export function createRazorpayService(env: Environment, db: Db,
       return match.data.id;
     },
     async fetchOrder(id:string) { return providerOrder.parse(await bounded(client.orders.fetch(orderId.parse(id)))); },
+    async fetchOrderPayments(id:string) {
+      const providerId=orderId.parse(id);
+      const response=await bounded(client.orders.fetchPayments(providerId));
+      const parsed=z.object({count:z.int().nonnegative().max(100),items:z.array(z.object({
+        id:paymentId,order_id:orderId,amount:z.int().positive(),currency:z.literal('INR'),
+        status:z.enum(['created','authorized','captured','failed','refunded']),error_code:z.string().nullish(),
+      })).max(100)}).parse(response);
+      if(parsed.count!==parsed.items.length || parsed.items.some(p=>p.order_id!==providerId))
+        throw new Error('Provider order payments require investigation');
+      return parsed.items;
+    },
     async fetchPayment(id:string) {
       const result = await bounded(client.payments.fetch(paymentId.parse(id)));
       return z.object({id:paymentId,order_id:orderId,amount:z.int().positive(),currency:z.literal('INR'),

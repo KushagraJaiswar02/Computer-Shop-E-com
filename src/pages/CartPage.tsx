@@ -11,7 +11,7 @@ import { cartItemKey } from '../features/cart/cartUiUtils';
 
 export const CartPage: React.FC = () => {
   const { cart, savings, loading, error, signedIn, missing, wishlist, toggleWishlist, updateCartQuantity, removeFromCart, clearCart, cartSubtotal } = useStore();
-  const moveToWishlist = (id: string) => { if (!wishlist.includes(id)) toggleWishlist(id); removeFromCart(id); };
+  const moveToWishlist = async (id: string) => { if (await removeFromCart(id) && !wishlist.includes(id)) toggleWishlist(id); };
   return (
     <div className="cart-page min-h-screen bg-surface-soft/70 dark:bg-surface/50 py-6 sm:py-8">
       <div className="shop-container ">
@@ -28,6 +28,7 @@ export const CartPage: React.FC = () => {
           {(cart.length > 0 || missing.length > 0) && (
             <button
               onClick={clearCart}
+              disabled={loading || !!error}
               className="min-h-10 shrink-0 text-xs text-danger-ink hover:text-danger-ink dark:text-danger-ink font-medium"
             >
               Clear Cart
@@ -56,7 +57,7 @@ export const CartPage: React.FC = () => {
             {/* Left Items Table */}
             <div className="lg:col-span-8 space-y-4">
               <MotionList items={cart} itemKey={cartItemKey} entranceId="cart-page" animateChanges className="space-y-3">
-                {item => <CartItemRow item={item} stock={Math.min(99,item.product.stock)} onQuantityChange={updateCartQuantity} onRemove={removeFromCart} onMoveToWishlist={moveToWishlist} />}
+                {item => <CartItemRow busy={loading || !!error} item={item} stock={Math.min(99,item.product.stock)} onQuantityChange={updateCartQuantity} onRemove={removeFromCart} onMoveToWishlist={moveToWishlist} />}
               </MotionList>
             </div>
 

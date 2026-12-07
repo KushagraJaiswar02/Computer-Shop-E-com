@@ -1,3 +1,4 @@
+import { ProductImage } from '../common/ProductImage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, GitCompareArrows, Heart, ShoppingBag } from 'lucide-react';
@@ -37,8 +38,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, 
   const compared = compareList.includes(product.id);
   const compareDisabled = !compared && compareList.length >= MAX_COMPARE;
   const unavailable = product.stockStatus === 'out_of_stock' || product.stock <= 0;
-  const lowStock = !unavailable && (product.stockStatus === 'low_stock' || product.stock <= 5);
-  const stockLabel = unavailable ? 'Out of stock' : lowStock ? `Only ${product.stock} left` : 'In stock';
+  const lowStock = !unavailable && (product.stockStatus === 'low_stock');
+  const stockLabel = product.stockStatus === 'backorder' ? 'Backorder' : unavailable ? 'Out of stock' : lowStock ? `Only ${product.stock} left` : 'In stock';
   const stockColor = unavailable ? 'text-danger-ink dark:text-danger-ink' : lowStock ? 'text-warning-ink dark:text-warning-ink' : 'text-success-ink dark:text-success-ink';
   const stockDot = unavailable ? 'bg-danger' : lowStock ? 'bg-warning' : 'bg-success';
   const chips = useMemo(() => extractSpecChips(product), [product]);
@@ -65,12 +66,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, 
         {product.discountPercent && product.discountPercent > 0 && product.originalPrice && product.originalPrice > product.price ? <span className="absolute left-1.5 top-1.5 z-10 rounded bg-discount-badge px-1.5 py-0.5 text-[10px] font-sans font-bold text-overlay">-{product.discountPercent}%</span> : null}
         <div className="product-card-media relative mx-auto aspect-[4/3] w-full max-w-[224px]">
           <Link to={`/product/${product.slug}`} className="absolute inset-1.5 flex items-center justify-center overflow-hidden rounded-lg p-1">
-            <img src={product.images[0]} alt={product.name} loading="lazy" decoding="async" className="product-card-image max-h-full max-w-full object-contain" />
+            <ProductImage src={product.images[0]} alt={product.name} loading="lazy" decoding="async" className="product-card-image max-h-full max-w-full object-contain" />
           </Link>
         </div>
       </div>
       <div className="flex flex-1 flex-col gap-1.5 p-1.5 min-[360px]:p-2 sm:p-2.5">
-        <p className="break-words text-[10px] font-medium leading-tight text-muted dark:text-muted">{product.brandName}{series && <span> · {series}</span>}</p>
+        <p className="break-words text-[10px] font-medium leading-tight text-muted dark:text-muted">{product.brandName}{product.categoryName && ` · ${product.categoryName}`}{series && <span> · {series}</span>}</p>
         <Link to={`/product/${product.slug}`} title={product.name} className="line-clamp-2 h-[2.75em] shrink-0 text-xs sm:text-sm font-semibold leading-snug text-main hover:text-accent dark:text-main dark:hover:text-accent">{product.name}</Link>
         {chips.length > 0 && <div role="group" aria-label="Specifications (scroll for more)" tabIndex={0} className="product-card-specs flex gap-1 overflow-x-auto rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
           {chips.map(chip => <span key={chip} title={chip} className="shrink-0 rounded border border-border/70 bg-surface-soft px-1.5 py-0.5 text-[9px] sm:text-[10px] font-medium leading-tight text-muted dark:border-border dark:bg-surface-elevated dark:text-main">{chip}</span>)}

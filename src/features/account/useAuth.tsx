@@ -5,7 +5,7 @@ import { accountServices } from '../../services/account';
 import type { AccountServices, AccountUser, LoginInput, PasswordInput, RegisterInput } from '../../services/account/contracts';
 import { errorMessage } from '../../services/account/validation';
 import { readDatabase, setRecordOwner } from '../../services/account/mockStorage';
-import { ApiError, NetworkError, resetCsrf } from '../../services/api';
+import { api, ApiError, NetworkError, resetCsrf } from '../../services/api';
 import { accountConfig } from '../../config/account';
 import { applyAccountBasket } from './accountBasketBridge';
 
@@ -14,6 +14,7 @@ interface AuthContextValue {
   services: AccountServices; refresh(): void;
   login(input: LoginInput): Promise<void>; register(input: RegisterInput): Promise<void>;
   logout(): Promise<void>; changePassword(input: PasswordInput): Promise<void>;
+  updateProfile(name: string): Promise<void>;
 }
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -31,7 +32,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; services?: Acco
   const sequence = useRef(0), locked = useRef(false), pendingRefresh = useRef(false);
   const identity = useRef<AccountUser | null>(null), basketReady = useRef(false);
   const channel = useRef<BroadcastChannel | null>(null);
-  const knownOrders = useRef(new Set(store.orders.map(order => order.id)));
   const refresh = useCallback(() => {
     if (locked.current) { pendingRefresh.current = true; return; }
     sequence.current++;
@@ -112,14 +112,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; services?: Acco
     return () => { active = false; };
   }, [user?.id, store.wishlist, services, initializing, busy, error]);
 
-  useEffect(() => {
-    const fresh = store.orders.filter(order => !knownOrders.current.has(order.id));
-    store.orders.forEach(order => knownOrders.current.add(order.id));
-    if (!user || initializing || error) return;
-    fresh.forEach(order => services.orders.captureLocalOrder(order)
-      .then(() => window.dispatchEvent(new Event('account-records-updated'))).catch(failure => setBasketError(errorMessage(failure))));
-  }, [store.orders, user?.id, initializing, error, services]);
-
   async function action(run: (ticket: number) => Promise<void>) {
     if (locked.current || initializing) throw new Error('Please wait for the current account check.');
     locked.current = true; setBusy(true); setNotice('');
@@ -145,6 +137,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; services?: Acco
     }),
     logout: () => action(() => endSession(() => services.auth.logout())),
     changePassword: input => action(() => endSession(() => services.auth.changePassword(input))),
+    updateProfile: name => action(async ticket => {
+      const result = await api<{user:AccountUser}>('/api/auth/profile', 'PATCH', {name});
+      await accept(result.user, ticket);
+      channel.current?.postMessage('changed');
+    }),
   }}>{children}</AuthContext.Provider>;
 };
 export function useAuth() { const value = useContext(AuthContext); if (!value) throw new Error('useAuth must be used within AuthProvider'); return value; }

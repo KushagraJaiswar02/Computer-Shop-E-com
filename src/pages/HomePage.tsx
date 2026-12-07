@@ -1,59 +1,10 @@
-import React from 'react';
-import { useStore } from '../context/StoreContext';
-import { HeroBanner } from '../components/home/HeroBanner';
+import { Link } from 'react-router-dom';
 import { CategorySection } from '../components/home/CategorySection';
-import { FeaturedSection } from '../components/home/FeaturedSection';
-import { DealsSection } from '../components/home/DealsSection';
-import { BestsellersSection } from '../components/home/BestsellersSection';
-import { NewArrivalsSection } from '../components/home/NewArrivalsSection';
-import { BrandsSection } from '../components/home/BrandsSection';
-import { TrustSection } from '../components/home/TrustSection';
+import { ProductCard } from '../components/product/ProductCard';
+import { CatalogStatus, useProductPage } from '../features/catalog/useCatalog';
 
-export const HomePage: React.FC = () => {
-  const { homepageConfig } = useStore();
-
-  // Sort sections by their configured order
-  const orderedSections = [...(homepageConfig.sections || [])]
-    .filter(section => section.enabled)
-    .sort((a, b) => a.order - b.order);
-
-  // Keep category discovery before brands, including previously saved section orders.
-  const categoryIndex = orderedSections.findIndex(section => section.id === 'categories');
-  const brandIndex = orderedSections.findIndex(section => section.id === 'brands');
-  if (categoryIndex > brandIndex && brandIndex >= 0) {
-    const [category] = orderedSections.splice(categoryIndex, 1);
-    orderedSections.splice(brandIndex, 0, category);
-  }
-
-  const renderSection = (id: string) => {
-    switch (id) {
-      case 'hero':
-        return <HeroBanner key="hero" />;
-      case 'categories':
-        return <CategorySection key="categories" />;
-      case 'featured_products':
-        return <FeaturedSection key="featured_products" />;
-      case 'deals':
-        return <DealsSection key="deals" />;
-      case 'bestsellers':
-        return <BestsellersSection key="bestsellers" />;
-      case 'new_arrivals':
-        return <NewArrivalsSection key="new_arrivals" />;
-      case 'brands':
-        return <BrandsSection key="brands" />;
-      case 'reviews':
-        // The current dataset contains sample reviews. Show them only after genuine reviews are connected.
-        return null;
-      case 'trust_support':
-        return <TrustSection key="trust_support" />;
-      default:
-        return null;
-    }
-  };
-
-  return (
-    <div className="min-h-screen">
-      {orderedSections.map(section => renderSection(section.id))}
-    </div>
-  );
-};
+function Rail({title,query,href}:{title:string;query:URLSearchParams;href:string}) {
+ const result=useProductPage(query);
+ return <section className="border-b border-border py-7 sm:py-9"><div className="shop-container"><div className="mb-4 flex items-center justify-between gap-4"><h2 className="text-xl font-bold">{title}</h2><Link className="text-accent" to={href}>View all →</Link></div>{result.loading||result.error?<CatalogStatus {...result}/>:result.data?.products.length?<div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">{result.data.products.map(p=><ProductCard key={p.id} product={p}/>)}</div>:<p>No products available yet.</p>}</div></section>;
+}
+export function HomePage(){return <div className="min-h-screen"><section className="bg-inverse text-inverse-ink py-12 sm:py-16"><div className="shop-container"><h1 className="text-3xl font-bold sm:text-4xl">Find your next upgrade</h1><p className="my-4">Explore computer hardware and components.</p><Link className="inline-flex rounded-lg bg-primary px-5 py-3 font-semibold text-on-primary" to="/shop">Browse the catalogue</Link></div></section><CategorySection/><Rail title="Discover hardware" query={new URLSearchParams({sort:'featured',limit:'8'})} href="/shop?sort=featured"/><Rail title="New arrivals" query={new URLSearchParams({sort:'newest',limit:'4'})} href="/shop?sort=newest"/><Rail title="Deals" query={new URLSearchParams({deal:'true',sort:'discount',limit:'4'})} href="/shop?deal=true"/></div>}

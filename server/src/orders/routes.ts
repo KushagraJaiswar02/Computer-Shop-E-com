@@ -5,6 +5,8 @@ import { ApiError } from '../auth/service.js';
 import { emptyBody } from '../auth/validation.js';
 import { checkoutInput } from './model.js';
 import type { Payments } from '../payments/service.js';
+import type { Db } from 'mongodb';
+import { customerPaymentSummary } from '../payments/records.js';
 import { Orders } from './service.js';
 
 const integer = z.string().regex(/^[1-9]\d{0,4}$/).transform(Number);
@@ -34,7 +36,7 @@ export function checkoutRouter(orders: Orders, authenticate: RequestHandler, lim
   });
   return api;
 }
-export function orderRouter(orders: Orders, authenticate: RequestHandler, admin:boolean, limit:RequestHandler, payments?:Payments) {
+export function orderRouter(orders: Orders, authenticate: RequestHandler, admin:boolean, limit:RequestHandler, db:Db, payments?:Payments) {
   const api = Router();
   api.use(authenticate);
   if (admin) api.use((req,_res,next) => {
@@ -55,7 +57,8 @@ export function orderRouter(orders: Orders, authenticate: RequestHandler, admin:
     emptyBody.parse(req.query);
     const id=z.uuid().parse(req.params.id);
     const order=await orders.detail(id,admin ? undefined : req.user!.id);
-    res.json({order,payment:await payments?.summary(id,admin), ...(admin ? await orders.adminDetails(id) : {})});
+    const payment=admin ? await payments?.summary(id,true) : await customerPaymentSummary(db,id,!!payments);
+    res.json({order,payment, ...(admin ? await orders.adminDetails(id) : {})});
   });
   if (!admin && payments) {
     api.post('/:id/payment',limit,async(req,res)=>{

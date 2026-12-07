@@ -21,6 +21,7 @@ test('Razorpay lifecycle against a replica set',liveOptions,async t=>{
       remote.set(request.receipt,item);if(lose){lose=false;throw Error('lost response');}return item;},
     all:async({receipt})=>({items:remote.has(receipt)?[remote.get(receipt)]:[]}),
     fetch:async id=>[...remote.values()].find(r=>r.id===id),
+    fetchPayments:async id=>{const items=[...payments.values()].filter(p=>p.order_id===id);return {count:items.length,items};},
   },payments:{fetch:async id=>payments.get(id)}});
   const app=await createApp(config,connection,connect);
   const server=app.listen(0,'127.0.0.1');await once(server,'listening');
@@ -53,6 +54,83 @@ test('Razorpay lifecycle against a replica set',liveOptions,async t=>{
     await Promise.allSettled([service.start(b.id,b.owner),service.start(b.id,b.owner)]);
     const binding=await service.start(b.id,b.owner);
     assert.equal(binding.order_id,remote.get(b.id).id);assert.equal(calls,before+1);
+  });
+  await t.test('authorized webhook remains pending and cannot regress a later capture',async()=>{
+    const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding,'authorized');
+    const raw=body(p),eventId=randomUUID();await Promise.all([deliver(raw,eventId),deliver(raw,eventId)]);
+    assert.equal((await orders.detail(b.id,b.owner)).status,'awaiting_payment');
+    assert.equal((await service.summary(b.id,false)).status,'processing');assert.deepEqual(await stock(b.sku),[0,1]);
+    payments.set(p.id,{...p,status:'captured'});await deliver(body({...p,status:'captured'}));
+    assert.equal((await orders.detail(b.id,b.owner)).status,'confirmed');
+    await deliver(body(p));assert.equal((await service.summary(b.id,false)).status,'paid');assert.deepEqual(await stock(b.sku),[0,0]);
+  });
+  await t.test('bounded reconciliation recovers a captured payment without callback or webhook',async()=>{
+    const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding);
+    await db.collection('razorpayOrders').updateOne({_id:b.id},{$set:{nextPaymentCheck:new Date(0)}});
+    await Promise.all([service.sweep(),service.sweep()]);
+    const order=await db.collection('orders').findOne({_id:b.id}),attempt=await db.collection('razorpayPayments').findOne({_id:p.id});
+    assert.equal(order.status,'confirmed');assert.equal(order.paymentStatus,'paid');assert.equal(attempt.status,'paid');assert.deepEqual(await stock(b.sku),[0,0]);
+    assert.equal(await db.collection('catalogAudit').countDocuments({orderId:b.id,action:'order.consume'}),1);
+    assert.equal((await db.collection('razorpayOrders').findOne({_id:b.id})).paymentCheckCount,1);
+  });
+  await t.test('reconciliation preserves late capture as exception without consuming released stock',async()=>{
+    const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding);
+    await db.collection('orders').updateOne({_id:b.id},{$set:{'reservation.expiresAt':new Date(0)}});await orders.expire(b.id);
+    await db.collection('razorpayOrders').updateOne({_id:b.id},{$set:{nextPaymentCheck:new Date(0)}});
+    await service.sweep();await service.sweep();
+    assert.equal((await db.collection('orders').findOne({_id:b.id})).status,'expired');
+    assert.equal((await db.collection('razorpayPayments').findOne({_id:p.id})).status,'reconciliation');assert.deepEqual(await stock(b.sku),[1,0]);
+  });
+  await t.test('reconciliation flags amount mismatch without settling or mutating inventory',async()=>{
+    const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding);
+    payments.set(p.id,{...p,amount:1});
+    await db.collection('razorpayOrders').updateOne({_id:b.id},{$set:{nextPaymentCheck:new Date(0)}});
+    await service.sweep();
+    const stored=await db.collection('razorpayOrders').findOne({_id:b.id});assert.equal(stored.paymentCheckOutcome,'mismatch');assert.ok(stored.nextPaymentCheck>new Date());
+    assert.equal(await db.collection('razorpayPayments').countDocuments({_id:p.id}),0);
+    assert.equal((await db.collection('orders').findOne({_id:b.id})).status,'awaiting_payment');assert.deepEqual(await stock(b.sku),[0,1]);
+  });
+  await t.test('conflicting stored payment reference cannot confirm an order',async()=>{
+    const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding),now=new Date();
+    await db.collection('razorpayPayments').insertOne({_id:p.id,shopOrderId:b.id,providerOrderId:'order_other',amountMinor:p.amount,currency:'INR',providerStatus:'failed',status:'failed',createdAt:now,updatedAt:now});
+    await assert.rejects(service.verify(b.id,b.owner,callback(p)),{status:409});
+    assert.equal((await db.collection('orders').findOne({_id:b.id})).status,'awaiting_payment');
+    assert.equal((await db.collection('razorpayPayments').findOne({_id:p.id})).status,'failed');assert.deepEqual(await stock(b.sku),[0,1]);
+  });
+  await t.test('an absent provider result after a timeout never creates a replacement order',async()=>{
+    const b=await buy(),before=calls;lose=true;
+    await assert.rejects(service.start(b.id,b.owner),{status:503});remote.delete(b.id);
+    await db.collection('razorpayOrders').updateOne({_id:b.id},{$set:{leaseUntil:new Date(0),nextPaymentCheck:new Date(0)}});
+    await assert.rejects(service.start(b.id,b.owner),{status:503});assert.equal(calls,before+1);
+    await db.collection('razorpayOrders').updateOne({_id:b.id},{$set:{leaseUntil:new Date(0),nextPaymentCheck:new Date(0)}});
+    await service.sweep();assert.equal((await db.collection('razorpayOrders').findOne({_id:b.id})).paymentCheckOutcome,'unresolved');
+    assert.equal((await db.collection('orders').findOne({_id:b.id})).status,'awaiting_payment');assert.deepEqual(await stock(b.sku),[0,1]);
+  });
+  await t.test('customer and admin cannot cancel a paid order without a matching refundable capture',async()=>{
+    for (const mutation of ['binding','amount','currency','providerOrder']) {
+      const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding);
+      await service.verify(b.id,b.owner,callback(p));
+      if(mutation==='binding') await db.collection('razorpayOrders').deleteOne({_id:b.id});
+      if(mutation==='amount') await db.collection('razorpayPayments').updateOne({_id:p.id},{$set:{amountMinor:1}});
+      if(mutation==='currency') await db.collection('razorpayPayments').updateOne({_id:p.id},{$set:{currency:'USD'}});
+      if(mutation==='providerOrder') await db.collection('razorpayPayments').updateOne({_id:p.id},{$set:{providerOrderId:'order_wrong'}});
+      await assert.rejects(orders.cancel(b.id,b.owner),{status:409});
+      await assert.rejects(orders.adminCancel(b.id,'admin','Review'),{status:409});
+      assert.equal((await db.collection('orders').findOne({_id:b.id})).status,'confirmed');
+      assert.deepEqual(await stock(b.sku),[0,0]);
+      assert.equal(await db.collection('razorpayRefunds').countDocuments({_id:b.id}),0);
+    }
+  });
+  await t.test('worker refuses to send an invalid existing refund job',async()=>{
+    const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding);
+    await service.verify(b.id,b.owner,callback(p));
+    const now=new Date();await db.collection('razorpayRefunds').insertOne({_id:b.id,paymentId:p.id,amount:p.amount+1,status:'requested',createdAt:now,updatedAt:now,nextAttempt:new Date(0)});
+    const provider=t.mock.method(globalThis,'fetch',async()=>{assert.fail('Invalid refund must never reach the provider');});
+    await service.sweep();
+    await db.collection('razorpayRefunds').updateOne({_id:b.id},{$set:{amount:p.amount,nextAttempt:new Date(0)}});
+    await service.sweep();provider.mock.restore();
+    const job=await db.collection('razorpayRefunds').findOne({_id:b.id});assert.equal(job.status,'requested');assert.ok(job.lastFailureAt);
+    assert.equal((await db.collection('orders').findOne({_id:b.id})).status,'confirmed');assert.deepEqual(await stock(b.sku),[0,0]);
   });
   await t.test('verified capture races duplicate signed events; cancellation and refund settle once',async()=>{
     const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding),input=callback(p);

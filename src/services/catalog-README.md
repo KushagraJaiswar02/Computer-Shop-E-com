@@ -1,0 +1,7 @@
+# Storefront catalogue
+
+The storefront reads the public category tree and uses `/api/products` for bounded discovery rails, search, filters, sorting and pagination; product pages use `/api/products/:slug`. Only published, non-archived records are returned by the API. Product prices and available stock come from those records. Wishlist and comparison identifiers remain browser-local; their selected products are resolved individually from the public product API.
+
+The API does not currently expose complete brand facets, product counts per category, sales rankings, reviews or a series filter. Category navigation therefore omits counts. The brand directory and brand filter display brands from the first featured-sorted page only; direct brand pages still query and paginate all matching products. A complete brand directory and filter would require a public, server-calculated brand facet or directory. Series links show all products for the brand until the API supports a series filter. Promotional configuration saved by the demo admin remains local and is not published to customer storefronts; a shared, validated backend configuration would be needed to support managed promotions.
+
+For browser checks use a disposable MongoDB replica set, set `MONGODB_TEST_PORT` and `CHROMIUM_PATH`, build the backend, then run `node --test --test-concurrency=1 scripts/test-catalog-browser.mjs scripts/test-storefront-completion-browser.mjs`.
