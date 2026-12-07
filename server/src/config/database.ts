@@ -17,6 +17,7 @@ export async function connectDatabase(uri: string) {
         name: { bsonType: 'string', minLength: 2, maxLength: 80, pattern: /^\S[\s\S]*\S$/.source },
         email: { bsonType: 'string', maxLength: 254, pattern: normalizedEmailPattern.source },
         passwordHash: { bsonType: 'string', pattern: argon2idHash.source },
+        securityVersion: { bsonType: 'string', pattern: '^[a-f0-9]{64}$' },
         role: { enum: ['customer', 'admin'] }, isActive: { bsonType: 'bool' }, emailVerified: { bsonType: 'bool' },
         createdAt: { bsonType: 'date' }, updatedAt: { bsonType: 'date' },
       },

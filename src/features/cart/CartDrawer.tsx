@@ -20,7 +20,7 @@ export const CartDrawer: React.FC = () => {
   useDrawerFocus(present, panel, close);
   if (!present) return null;
 
-  const moveToWishlist = (id: string) => { if (!wishlist.includes(id)) toggleWishlist(id); removeFromCart(id); };
+  const moveToWishlist = async (id: string) => { if (await removeFromCart(id) && !wishlist.includes(id)) toggleWishlist(id); };
   const empty = <div className="flex min-h-60 flex-col items-center justify-center p-6 text-center">
     <ShoppingBag aria-hidden="true" className="mb-3 h-10 w-10 text-muted" />
     <h3 className="text-base font-semibold text-main dark:text-main">Your cart is empty</h3>
@@ -42,7 +42,7 @@ export const CartDrawer: React.FC = () => {
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">
           <CartStatus />
           <MotionList items={cart} itemKey={cartItemKey} entranceId="cart-drawer" animateChanges className="space-y-3" empty={!loading && !error && signedIn && !missing.length ? empty : null}>
-            {item => <CartItemRow item={item} stock={Math.min(99,item.product.stock)} onQuantityChange={updateCartQuantity} onRemove={removeFromCart} onMoveToWishlist={moveToWishlist} onNavigate={close} />}
+            {item => <CartItemRow busy={loading || !!error} item={item} stock={Math.min(99,item.product.stock)} onQuantityChange={updateCartQuantity} onRemove={removeFromCart} onMoveToWishlist={moveToWishlist} onNavigate={close} />}
           </MotionList>
         </div>
         {cart.length > 0 && <div className="shrink-0 space-y-3 border-t border-border bg-surface-soft p-4 pb-[max(1rem,env(safe-area-inset-bottom))] dark:border-border dark:bg-surface">

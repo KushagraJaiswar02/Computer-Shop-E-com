@@ -68,6 +68,22 @@ For CI and release verification, set MONGODB_TEST_PORT to the primary port of a 
 
 ## Catalogue and inventory
 
+### Customer suspension security foundation
+
+The development/test-only `POST /api/admin/customer-security/:id/suspend` and `POST /api/admin/customer-security/:id/reactivate` operations require an authenticated active administrator, the existing Origin and CSRF protections, and a non-empty `reason`. They only operate on customer accounts. The routes return 404 in production. No customer-management interface is provided by these operations.
+
+Each new customer has a random `securityVersion`. The existing credential tag includes that version as well as the password hash. A status transition rotates the version, changes `isActive`, deletes matching stored sessions and inserts a minimal `customerSecurityAudit` record in one MongoDB transaction. Requests reload the active user and verify the tag, so a session written after the deletion cannot authenticate with an earlier version. Reactivation rotates the version again. A login saves a session and then reloads the user before responding; if suspension commits before that check, the login fails. If suspension commits later, future authenticated requests reject its old tag. A request already authorized before suspension can finish.
+
+For accounts created before this version existed, authenticated sessions without the new tag are rejected. After a correct password, login conditionally initializes a missing version only while the account is active and the password hash is unchanged. A missing or malformed version never authenticates a stored session. An initialization race can require a login retry. The database validator permits a missing version for legacy accounts and rejects malformed stored versions. Restarting with this change signs existing users out on their next authenticated request. Session documents encoded in an older string format may survive the deletion until expiry, but their old credential tags cannot authorize requests.
+
+Audit records contain the actor ID, target ID, action, reason, previous and new active flags, and timestamp. A repeated request for the current status returns `changed: false` and creates no additional audit record. These endpoints are disabled in production pending a reviewed operational rollout and account-management UI.
+
+### Admin customer views
+
+Admin-only `GET /api/admin/customers` supports paginated name, email or exact customer ID search, active/suspended and UTC registration-date filters, and name/date sorting. `GET /api/admin/customers/:id` returns the customer and financial summary; `/:id/activity` and `/:id/audit` return bounded pages. Administrator accounts are excluded. Customer status controls call the security endpoints above and remain disabled in production.
+
+The summary counts all orders and separately counts paid delivered orders. Captured totals include only a captured payment attempt whose ID matches the order's stored payment reference and whose order, amount and currency match. This includes captured payments on cancelled orders. Refunded totals include only processed full refunds matching the same order and payment reference. Net captured is captured less processed refunds; it is not a revenue figure. Pending orders and failed attempts are excluded. Paid orders without a matching captured record and processed refunds without a matching captured record increment `incompleteCount`; the displayed totals are then incomplete. Unlinked provider captures and historical records without sufficient identifiers cannot be reliably attributed and are excluded. Customer order activity shows order total, matching capture, processed refund and pending order amount separately.
+
 ### Admin order operations
 
 `GET /api/admin/orders` supports server-side `q`, `status`, `paymentStatus`, `from`, `to`, `sort`, `page` and `limit`. Date filters are inclusive UTC calendar dates. Customer email comes from the current account record; purchased items and delivery addresses come from the order snapshot. Email or account data may be unavailable for historical records. Search uses bounded queries and can reject overly broad email matches.
@@ -164,14 +180,14 @@ All cart routes require a live authenticated account. Mutations also require the
 | Method | Path | JSON body | Effect |
 | --- | --- | --- | --- |
 | GET | /api/cart | none | Read current cart |
-| POST | /api/cart/items | `{ "productId": "product-slug", "quantity": 1 }` | Increment an existing line or add a line |
-| PATCH | /api/cart/items/:productId | `{ "quantity": 2 }` | Set the absolute quantity of an existing line |
-| DELETE | /api/cart/items/:productId | none | Remove a line, including a deleted product |
-| DELETE | /api/cart | none | Clear the owner's cart |
+| POST | /api/cart/items | `{ "productId": "product-slug", "quantity": 1, "expectedRevision": 0 }` | Increment an existing line or add a line |
+| PATCH | /api/cart/items/:productId | `{ "quantity": 2, "expectedRevision": 1 }` | Set the absolute quantity of an existing line |
+| DELETE | /api/cart/items/:productId | `{ "expectedRevision": 1 }` | Remove a line, including a deleted product |
+| DELETE | /api/cart | `{ "expectedRevision": 1 }` | Clear the owner's cart |
 
-Success returns HTTP 200 with `{currency, items, subtotalMinor, savingsMinor}`. Each item contains productId, quantity, public product details (null if unavailable), issue, lineTotalMinor, observedPriceMinor and priceChanged. All monetary fields with a Minor suffix are integer paise. Short-stock, hidden, archived and deleted lines remain removable and contribute zero to totals. A quantity change acknowledges the current price. Backorders require future checkout policy and cannot bypass stock checks. GET on a new account returns an empty cart without a write.
+Success returns HTTP 200 with `{revision, currency, items, subtotalMinor, savingsMinor}`. Each item contains productId, quantity, public product details (null if unavailable), issue, lineTotalMinor, observedPriceMinor and priceChanged. All monetary fields with a Minor suffix are integer paise. Short-stock, hidden, archived and deleted lines remain removable and contribute zero to totals. A quantity change acknowledges the current price. Backorders require future checkout policy and cannot bypass stock checks. GET on a new account returns an empty cart without a write.
 
-The carts collection uses the account ID as its unique primary key. Its validator caps a cart at 100 distinct slugs and quantity at 99 per slug. Each line stores only its slug, quantity and the price the server last observed during an accepted edit. Each document has creation and update timestamps and a revision. Adds and absolute edits compare the revision in an atomic write and recompute after a conflict. The first insert uses the unique primary key to resolve races. Remove and clear use single-document updates. Repeated contention returns 409. Concurrent absolute edits are applied in successful write order. Cart reads and writes never alter inventory. A stock or price change may take effect immediately after validation.
+The carts collection uses the account ID as its unique primary key. Its validator caps a cart at 100 distinct slugs and quantity at 99 per slug. Each line stores only its slug, quantity and the price the server last observed during an accepted edit. Each document has creation and update timestamps and a revision. Every cart HTTP mutation supplies expectedRevision from the last cart response. The server atomically compares it for all writes including clear and returns 409 on a stale request. A missing cart has revision 0. Repeated increments with the same revision cannot both apply; clients must refresh and review before retrying. Cart reads and writes never alter inventory. A stock or price change may take effect immediately after validation.
 
 The browser reloads the cart on login, refresh, tab activation and same-origin cart notifications. A failed mutation can have an ambiguous outcome if its response was lost. Refresh reads the server cart before the customer decides whether to submit again. Legacy browser cart contents are never imported. Checkout links remain disabled until a server checkout exists.
 
@@ -180,3 +196,14 @@ The browser reloads the cart on login, refresh, tab activation and same-origin c
 At checkout, re-read the authenticated cart, products, publication state and integer prices. Require confirmation of changed prices. In a transaction, conditionally claim available units for every line and record an expiring pending reservation keyed by a unique checkout attempt ID. Abort the transaction if any claim fails. Reusing an attempt ID must return the existing reservation. All checkouts and admin stock adjustments must use the same available-stock invariant.
 
 A worker should find pending reservations by status and expiry time. Cancellation, payment failure and expiry should each conditionally transition a still-pending reservation and restore its units in the same transaction. Final confirmation should conditionally consume a still-valid reservation exactly once. If expiry wins a race with confirmation, reconcile the payment separately. Retry interrupted work using the same attempt ID. Retain terminal records for reconciliation. A TTL index alone cannot release stock.
+
+
+### Admin overview and activity
+
+The overview counts customer-role accounts by active flag. Product and stock figures exclude archived products; available stock excludes reservations, low stock means 1–4 available units, and out of stock means zero. Pending-payment orders are awaiting_payment; awaiting fulfilment means confirmed or processing. Counts are all-time. Captured totals include only one captured attempt per order with matching order, provider binding, amount and INR currency; ambiguous or unmatched attempts are excluded and counted. Processed refunds are counted separately only when their captured payment, order and binding match and a provider refund ID exists. These are gross recorded captures and refunds, not revenue. Historical cash or payments without matching records are excluded.
+
+Activity combines existing catalogAudit, orderHistory, customerSecurityAudit and normalized Razorpay webhook receipts. Receipt entries show delivery/processing status, not proof of order settlement. Actor and entity filters are exact IDs; date filters are UTC calendar days. Events that were never recorded cannot be reconstructed: catalog edits retain changed field names but not prior values, failed checkout attempts may exist only as webhook receipts or current payment state, and browser-only admin actions have no durable history. Other storefront builder, enquiry, brand and settings demo features still use local storage; their pages remain labeled accordingly.
+
+### Payment consistency stage
+
+The refund worker and cancellation/return paths validate captured-payment relationships before initiating a full refund. The payment worker now performs bounded, leased and backed-off provider-order checks for bindings explicitly scheduled by payment start. See `PAYMENT-HARDENING-DESIGN.md` and `RAZORPAY.md` for migration requirements and critical unresolved payment-launch/expiry limitations. This stage is not production-ready.

@@ -130,12 +130,12 @@ export const ProductInfoBox: React.FC<ProductInfoBoxProps> = ({
                 </span>
               </>
             ) : (
-              <span className="text-muted font-medium">Currently out of stock</span>
+              <span className="text-muted font-medium">{product.stockStatus === 'backorder' ? 'Backorder · currently unavailable to add' : 'Currently out of stock'}</span>
             )}
           </div>
 
           <span className="text-muted font-sans text-[11px]">
-            Demo catalog data
+            Availability may change
           </span>
         </div>
       </div>
@@ -227,7 +227,7 @@ export const ProductInfoBox: React.FC<ProductInfoBoxProps> = ({
       </div>
 
       <div className="border-t border-border pt-3 text-xs leading-relaxed text-muted dark:border-border dark:text-muted">
-        Example catalog information. Verify specifications, price, availability and warranty terms with the retailer before purchase.
+        Availability may change before checkout.
       </div>
     </div>
   );

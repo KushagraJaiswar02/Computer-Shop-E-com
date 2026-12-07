@@ -103,8 +103,9 @@ export class AdminPaymentReads {
         {$project:{_id:0,kind:{$literal:'refund'},paymentId:1,orderId:'$_id',status:1,refundStatus:'$status',updatedAt:1,issues:1}}]}},
       {$unionWith:{coll:'razorpayOrders',pipeline:[{$lookup:{from:'orders',localField:'_id',foreignField:'_id',as:'order'}},
         {$lookup:{from:'razorpayPayments',localField:'_id',foreignField:'shopOrderId',as:'attempts'}},
-        {$match:{'order.0':{$exists:false},'attempts.0':{$exists:false}}},
-        {$project:{_id:0,kind:{$literal:'binding'},orderId:'$_id',providerOrderId:1,status:{$literal:'pending'},updatedAt:1,issues:{$literal:['missing_order']}}}]}},
+        {$match:{$or:[{'order.0':{$exists:false},'attempts.0':{$exists:false}},{paymentCheckOutcome:{$in:['error','mismatch','unresolved']}}]}},
+        {$project:{_id:0,kind:{$literal:'binding'},orderId:'$_id',providerOrderId:1,status:{$literal:'pending'},updatedAt:1,
+          issues:{$cond:[{$in:['$paymentCheckOutcome',['error','mismatch','unresolved']]},[{$concat:['provider_check_', '$paymentCheckOutcome']}],['missing_order']]}}}]}},
       {$sort:{updatedAt:-1,orderId:-1,paymentId:-1}},
       {$facet:{items:[{$skip:(page-1)*limit},{$limit:limit}],count:[{$count:'value'}]}}];
     const [result]=await this.db.collection('razorpayPayments').aggregate(pipeline,{maxTimeMS:5000}).toArray();

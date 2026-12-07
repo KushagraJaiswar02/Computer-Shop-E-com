@@ -30,6 +30,10 @@ export async function pay(orderId:string, options:CheckoutOptions) {
     popup.open();
   });
   const {razorpay_payment_id,razorpay_order_id,razorpay_signature}=result;
-  await api('/api/orders/'+orderId+'/payment/verify' as `/api/${string}`,'POST',
-    {razorpay_payment_id,razorpay_order_id,razorpay_signature});
+  try {
+    await api('/api/orders/'+orderId+'/payment/verify' as `/api/${string}`,'POST',
+      {razorpay_payment_id,razorpay_order_id,razorpay_signature});
+  } catch {
+    throw new Error('Payment verification is uncertain. Check your order status before trying payment again.');
+  }
 }

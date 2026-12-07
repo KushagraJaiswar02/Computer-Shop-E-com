@@ -1,15 +1,13 @@
-import React, { useState } from 'react';
-import { useStore } from '../../context/StoreContext';
-import { Product } from '../../types';
-import { AdminButton, AdminList, AdminModal, Field, useAdminToast } from './AdminUi';
-import { archivedProducts, permanentlyDeleteProduct, restoreArchivedProduct } from './archiveActions';
-export const AdminArchivePage: React.FC = () => {
-  const [items, setItems] = useState(archivedProducts), [deleting, setDeleting] = useState<Product | null>(null), [confirmation, setConfirmation] = useState(''), [error, setError] = useState('');
-  const { addProduct } = useStore(), toast = useAdminToast();
-  const restore = (product: Product) => { if (!window.confirm(`Restore ${product.name} to your shop?`)) return; try { restoreArchivedProduct(product, addProduct); setItems(archivedProducts()); toast('Product restored.'); } catch (failure) { toast(failure instanceof Error ? failure.message : 'Could not restore.'); } };
-  return <><AdminList title="Archive" description="Archived products are hidden from the shop. Restore them whenever you need them." rows={items} searchText={p => `${p.name} ${p.sku}`} columns={[
-    { key: 'name', label: 'Product', sortValue: p => p.name, render: p => <div><strong>{p.name}</strong><small className="block au-muted">{p.sku}</small></div> },
-    { key: 'category', label: 'Category', sortValue: p => p.categoryName, render: p => p.categoryName },
-    { key: 'actions', label: 'Actions', render: p => <div className="au-actions"><AdminButton onClick={() => restore(p)}>Restore product</AdminButton><AdminButton variant="danger" onClick={() => { setDeleting(p); setConfirmation(''); setError(''); }}>Delete permanently</AdminButton></div> },
-  ]} />{deleting && <AdminModal title="Permanently delete product?" onClose={() => setDeleting(null)}><p className="mb-5">{deleting.name} will be removed from the archive. This cannot be undone.</p><Field label="Type DELETE to confirm" error={error}><input value={confirmation} onChange={e => setConfirmation(e.target.value)} autoComplete="off" /></Field><div className="au-actions mt-5"><AdminButton onClick={() => setDeleting(null)}>Keep product</AdminButton><AdminButton variant="danger" disabled={confirmation !== 'DELETE'} onClick={() => { try { permanentlyDeleteProduct(deleting); setItems(archivedProducts()); setDeleting(null); toast('Product permanently deleted.'); } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not delete.'); } }}>Delete permanently</AdminButton></div></AdminModal>}</>;
-};
+import { useRef, useState } from 'react';
+import { useLoad } from '../../features/checkout/Orders';
+import { api } from '../../services/api';
+import { AdminButton, PageHeading } from './AdminUi';
+type Product={id:string;name:string;sku:string;stock:number;reserved:number};
+export function AdminArchivePage(){
+ const [page,setPage]=useState(1),[busy,setBusy]=useState(''),[notice,setNotice]=useState(''),[failure,setFailure]=useState('');const lock=useRef(false);
+ const {data,error,reload}=useLoad<{products:Product[];total:number}>(`/api/admin/products?publication=archived&page=${page}&limit=20`);
+ async function restore(p:Product){if(lock.current||!window.confirm(`Restore ${p.name} as an unpublished draft?`))return;lock.current=true;setBusy(p.id);setFailure('');setNotice('');try{await api(`/api/admin/products/${encodeURIComponent(p.id)}/restore`,'POST',{});setNotice('Product restored as an unpublished draft.');reload();}catch(e){setFailure(e instanceof Error?e.message:'Could not restore product.');}finally{lock.current=false;setBusy('');}}
+ return <div className="au-stack"><PageHeading title="Archive" description="Archived products are hidden from the shop. Restored products remain unpublished."/>{notice&&<p role="status">{notice}</p>}{(error||failure)&&<p role="alert">{error||failure} {error&&<AdminButton onClick={reload}>Retry</AdminButton>}</p>}{!data&&!error&&<p>Loading archive…</p>}{data?.products.length===0&&<p>No archived products.</p>}
+ {data?.products.map(p=><div className="au-panel au-activity" key={p.id}><div><strong>{p.name}</strong><small>{p.sku} · Available {p.stock} · Reserved {p.reserved}</small></div><AdminButton disabled={!!busy} onClick={()=>restore(p)}>{busy===p.id?'Restoring…':'Restore product'}</AdminButton></div>)}
+ {data&&<div className="au-pagination"><span>{data.total} products · Page {page}</span><div><AdminButton disabled={page===1} onClick={()=>setPage(page-1)}>Previous</AdminButton><AdminButton disabled={page*20>=data.total} onClick={()=>setPage(page+1)}>Next</AdminButton></div></div>}</div>;
+}

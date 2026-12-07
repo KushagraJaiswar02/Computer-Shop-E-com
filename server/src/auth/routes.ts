@@ -2,9 +2,9 @@ import { Router } from 'express';
 import type { Connection } from 'mongoose';
 import type { Environment } from '../config/env.js';
 import { type sessionOptions, revokeCredentialSessions } from '../config/session.js';
-import { registerCustomer, verifyLogin, changePassword, authenticatedUser, ApiError } from './service.js';
+import { registerCustomer, verifyLogin, changePassword, authenticatedUser, updateProfile, ApiError } from './service.js';
 import { destroySession, newCsrfToken, requireAuth, requireCsrf } from './security.js';
-import { emptyBody, login, passwordChange, registration } from './validation.js';
+import { emptyBody, login, passwordChange, profileUpdate, registration } from './validation.js';
 import { createRateLimiter, networkKey } from './rateLimit.js';
 
 export async function authRouter(env: Environment, connection: Connection, options: ReturnType<typeof sessionOptions>) {
@@ -51,6 +51,13 @@ export async function authRouter(env: Environment, connection: Connection, optio
   });
 
   router.get('/me', authenticate, (req, res) => { res.json({ user: req.user }); });
+
+  router.patch('/profile', requireCsrf, authenticate, async (req, res) => {
+    emptyBody.parse(req.query);
+    await limit(res, 'profile-user', req.user!.id, 20, 300);
+    const { name } = profileUpdate.parse(req.body);
+    res.json({ user: await updateProfile(req.session.identity!, name, secret) });
+  });
 
   router.post('/logout', requireCsrf, async (req, res) => {
     emptyBody.parse(req.body);

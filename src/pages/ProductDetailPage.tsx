@@ -79,6 +79,9 @@ export const ProductDetailPage: React.FC = () => {
             Home
           </Link>
           <span>/</span>
+          <Link to={`/shop?category=${encodeURIComponent(product.categoryId)}`} className="hover:text-accent">{product.categoryName}</Link>
+          {product.subcategoryName && <><span>/</span><Link to={`/shop?category=${encodeURIComponent(product.categoryId)}&subcategory=${encodeURIComponent(product.subcategoryId || '')}`} className="hover:text-accent">{product.subcategoryName}</Link></>}
+          <span>/</span>
           <Link to="/brands" className="hover:text-accent">Brands</Link>
           <span>/</span>
           <Link to={brand ? getBrandHref(brand) : "/brands"} className="hover:text-accent">

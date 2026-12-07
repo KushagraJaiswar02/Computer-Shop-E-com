@@ -20,7 +20,6 @@ interface FilterSidebarProps {
 
 export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   brands,
-  products,
   activeBrands,
   onToggleBrand,
   inStockOnly,
@@ -57,9 +56,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   }, [brands, brandSearch]);
 
   // In-stock products count
-  const inStockCount = useMemo(() => {
-    return products.filter((p) => p.stockStatus !== 'out_of_stock' && p.stock > 0).length;
-  }, [products]);
+
 
   const handleApplyPrice = () => {
     const min = Math.max(minDataPrice, Math.min(Number(localMinPrice) || minDataPrice, maxDataPrice));
@@ -105,7 +102,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
           aria-expanded={isBrandOpen}
         >
           <span className="flex items-center gap-1.5">
-            <span>Brand</span>
+            <span>Brands in featured-sorted selection</span>
             {activeBrands.length > 0 && (
               <span className="text-[10px] text-accent dark:text-accent font-sans lowercase">
                 ({activeBrands.length} selected)
@@ -148,7 +145,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
               {filteredBrands.length > 0 ? (
                 filteredBrands.map((b) => {
                   const isChecked = activeBrands.includes(b.id);
-                  const count = products.filter((p) => p.brandId === b.id).length;
+
 
                   return (
                     <label
@@ -168,9 +165,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
                         />
                         <span className="truncate">{b.name}</span>
                       </div>
-                      <span className="text-[10px] text-muted font-sans ml-2 shrink-0">
-                        {count}
-                      </span>
+
                     </label>
                   );
                 })
@@ -300,9 +295,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
                 />
                 <span>In stock only</span>
               </div>
-              <span className="text-[10px] text-muted font-sans">
-                {inStockCount}
-              </span>
+
             </label>
           </div>
         )}

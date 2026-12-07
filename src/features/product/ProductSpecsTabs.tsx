@@ -46,6 +46,7 @@ export const ProductSpecsTabs: React.FC<ProductSpecsTabsProps> = ({ product }) =
         {/* Specs Tab */}
         {activeTab === 'specs' && (
           <div className="space-y-5">
+            {product.attributes.length === 0 && <p>No specifications available.</p>}
             {Object.entries(groupedAttributes).map(([groupName, attrs]) => (
               <div key={groupName} className="space-y-1.5">
                 <h3 className="text-xs font-sans font-bold uppercase tracking-wider text-muted">
@@ -74,10 +75,8 @@ export const ProductSpecsTabs: React.FC<ProductSpecsTabsProps> = ({ product }) =
         {/* Description Tab */}
         {activeTab === 'description' && (
           <div className="max-w-3xl space-y-4 text-xs sm:text-sm text-main dark:text-main leading-relaxed">
-            <p>{product.description}</p>
-            <div className="rounded-lg border border-primary bg-accent/10 p-4 text-xs text-main dark:border-border dark:bg-surface dark:text-main">
-              Example catalog content is shown for review. Confirm specifications, availability and warranty with the retailer before purchase.
-            </div>
+            <p>{product.description || 'No description available.'}</p>
+
           </div>
         )}
 

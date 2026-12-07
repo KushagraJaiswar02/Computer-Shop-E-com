@@ -3,7 +3,7 @@ import { MongoServerError, type ClientSession, type Filter, type Sort } from 'mo
 import type { Connection } from 'mongoose';
 import { ApiError } from '../auth/service.js';
 import { publicCategory, publicProduct, type AuditRow, type CategoryRow, type ProductRow } from './models.js';
-import { maxStock, type CategoryInput, type ProductInput, type Adjustment, type Listing } from './validation.js';
+import { createProduct, maxStock, type CategoryInput, type ProductInput, type Adjustment, type Listing } from './validation.js';
 
 const visible = { published: true, archived: false };
 const missing = () => new ApiError(404, 'Catalogue item not found');
@@ -181,6 +181,23 @@ export class Catalog {
         { $set: { published, archived: archive, updatedAt: new Date() } }, { session });
       if (!result.matchedCount) throw missing();
       await this.event(session, actor, archive ? 'product.archive' : published ? 'product.publish' : 'product.unpublish', id);
+    });
+  }
+
+  async restore(actor:string,id:string) {
+    await this.write(async session => {
+      const row=await this.products.findOne({_id:id,archived:true},{session});
+      if (!row) throw missing();
+      const { _id,stock,reserved,published,archived,discountPercent,createdAt,updatedAt,...fields }=row;
+      if (!createProduct.safeParse({slug:_id,...fields}).success || !Number.isInteger(stock) || stock<0 ||
+          !Number.isInteger(reserved ?? 0) || (reserved ?? 0)<0 || stock+(reserved ?? 0)>maxStock ||
+          (row.originalPriceMinor!==null && row.originalPriceMinor<row.priceMinor))
+        throw new ApiError(409,'Archived product requires correction before restoration');
+      await this.reference(row.categoryId,null,session);
+      if(row.subcategoryId) await this.reference(row.subcategoryId,row.categoryId,session);
+      const result=await this.products.updateOne({_id:id,archived:true},{$set:{archived:false,published:false,updatedAt:new Date()}},{session});
+      if(!result.matchedCount) throw new ApiError(409,'Product changed. Reload and retry.');
+      await this.event(session,actor,'product.restore',id);
     });
   }
 

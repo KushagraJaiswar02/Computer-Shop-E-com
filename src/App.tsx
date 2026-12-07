@@ -45,6 +45,7 @@ import { AdminProductsPage } from './pages/admin/AdminProductsPage';
 import { AdminInventoryPage, AdminInventoryDetailPage } from './pages/admin/AdminInventoryPage';
 import { AdminCategoriesBrandsPage } from './pages/admin/AdminCategoriesBrandsPage';
 import { AdminOrdersPage } from './pages/admin/AdminOrdersPage';
+import { AdminCustomersPage } from './pages/admin/AdminCustomersPage';
 import { AdminPaymentsPage, AdminRefundsPage, AdminPaymentExceptionsPage } from './pages/admin/AdminPaymentsPage';
 import { AdminEnquiriesPage } from './pages/admin/AdminEnquiriesPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
@@ -116,6 +117,7 @@ export const App: React.FC = () => {
               <Route path="categories" element={<AdminCategoriesBrandsPage />} />
               <Route path="brands" element={<AdminCategoriesBrandsPage />} />
               <Route path="orders" element={<AdminOrdersPage />} />
+              <Route path="customers" element={<AdminCustomersPage />} />
               <Route path="payments" element={<AdminPaymentsPage />} />
               <Route path="refunds" element={<AdminRefundsPage />} />
               <Route path="payment-exceptions" element={<AdminPaymentExceptionsPage />} />

@@ -69,15 +69,15 @@ export function AdminList<T extends { id: string }>({ title, description, rows, 
 }
 const tips: Record<string, string[]> = {
   products: ['Search by product name, brand or your stock code (SKU).', 'Use the stock filter to find items that need ordering.', 'Archive removes a product from the shop.', 'New products can be created as drafts or published.'],
-  archive: ['Archived products are hidden from the shop.', 'Restore puts a product back with its saved details.', 'Permanent deletion cannot be undone. Type DELETE to confirm.'],
+  archive: ['Archived products are hidden from the shop.', 'Restore puts a product back with its saved details.', 'Restored products remain unpublished.'],
   orders: ['Search by order number or customer name.', 'Open an order to see the delivery address and every item.', 'Use the status filter to find new orders.'],
   enquiries: ['Search customer names, email addresses or messages.', 'Open enquiries are New or In Review.', 'Open an enquiry to see the message, budget and contact details.'],
   storefront: ['Choose the part of the homepage you want to change in the sidebar.', 'Drag a section by its six-dot handle to change the homepage order; the arrow buttons work too.', 'Review your edits, then save them to update this browser’s shop.', 'Banner previews help you check the headline and image.', 'Use Settings if you need to reset the homepage.'],
-  history: ['Each change records who made it and when.', 'Open View changes to compare the saved values.', 'This demo history is stored only in this browser.'],
+  history: ['Each change records who made it and when.', 'Open View changes to compare the saved values.', 'History includes events recorded in the shop database.'],
   settings: ['Changes in this demo are saved in this browser.', 'Reset homepage keeps your products and orders.', 'Reset demo data clears your shop edits. Type RESET to confirm.'],
   categories: ['Categories group similar products.', 'Subcategories are shown under their parent category.', 'This directory is read-only in the current version.'],
   brands: ['Each brand has its own product series.', 'Use this directory to check the available brands.', 'Brand and series editing is coming in a future phase.'],
-  dashboard: ['Start with Needs your attention for urgent work.', 'Quick actions take you straight to common tasks.', 'Change the period to review recent orders and revenue.', 'Press / to search across the workspace.'],
+  dashboard: ['Start with Needs your attention for urgent work.', 'Quick actions take you straight to common tasks.', 'Financial totals are based on matched payment and refund records.', 'Press / to search orders.'],
 };
 export const AdminHelp: React.FC = () => {
   const [open, setOpen] = useState(false), location = useLocation();

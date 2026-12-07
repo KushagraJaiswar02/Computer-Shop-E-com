@@ -38,13 +38,15 @@ export interface Identity { userId: string; credentialTag: string }
 
 // The tag changes atomically with the stored password, including for logins racing a change.
 function credentialTag(user: Account, secret: string) {
-  return createHmac('sha256', secret).update('auth-credential\0' + user.id + '\0' + user.passwordHash).digest('hex');
+  if (typeof user.securityVersion !== 'string' || !/^[a-f0-9]{64}$/.test(user.securityVersion)) return null;
+  return createHmac('sha256', secret).update('auth-credential\0' + user.id + '\0' + user.passwordHash + '\0' + user.securityVersion).digest('hex');
 }
 
 export async function registerCustomer(input: z.infer<typeof registration>) {
   const passwordHash = await hashPassword(input.password);
   try {
-    return publicUser(await User.create({ name: input.name, email: input.email, role: 'customer', passwordHash }));
+    return publicUser(await User.create({ name: input.name, email: input.email, role: 'customer', passwordHash,
+      securityVersion: randomBytes(32).toString('hex') }));
   } catch (error) {
     if (error instanceof MongoServerError && error.code === 11000) {
       throw new ApiError(409, 'Unable to register this account');
@@ -54,16 +56,27 @@ export async function registerCustomer(input: z.infer<typeof registration>) {
 }
 
 export async function verifyLogin(email: string, password: string, secret: string) {
-  const account = await User.findOne({ email }).select('+passwordHash');
+  let account = await User.findOne({ email }).select('+passwordHash +securityVersion');
   const valid = await verifyPassword(account?.passwordHash ?? dummyHash, password);
   if (!valid || !account?.isActive) throw new ApiError(401, 'Invalid email or password');
-  return { userId: account.id as string, credentialTag: credentialTag(account, secret) };
+  // Older accounts acquire a version only after password verification. The conditional
+  // update cannot win against suspension or a password change.
+  if (account.securityVersion === undefined) {
+    const version = randomBytes(32).toString('hex');
+    account = await User.findOneAndUpdate({ _id: account._id, isActive: true, passwordHash: account.passwordHash,
+      securityVersion: { $exists: false } }, { $set: { securityVersion: version } }, { returnDocument: 'after' }).select('+passwordHash +securityVersion');
+    if (!account) throw new ApiError(401, 'Invalid email or password');
+  }
+  const tag = credentialTag(account, secret);
+  if (!tag) throw new ApiError(401, 'Invalid email or password');
+  return { userId: account.id as string, credentialTag: tag };
 }
 
 async function currentAccount(identity: Identity, secret: string) {
-  const account = await User.findOne({ _id: identity.userId, isActive: true }).select('+passwordHash')
+  const account = await User.findOne({ _id: identity.userId, isActive: true }).select('+passwordHash +securityVersion')
     .readConcern('linearizable').maxTimeMS(5000);
-  if (!account || credentialTag(account, secret) !== identity.credentialTag) return null;
+  const tag = account && credentialTag(account, secret);
+  if (!account || !tag || typeof identity.credentialTag !== 'string' || tag !== identity.credentialTag) return null;
   return account;
 }
 
@@ -72,13 +85,22 @@ export async function authenticatedUser(identity: Identity, secret: string) {
   return account && publicUser(account);
 }
 
+export async function updateProfile(identity: Identity, name: string, secret: string) {
+  const account = await currentAccount(identity, secret);
+  if (!account) throw new ApiError(401, 'Authentication required');
+  const updated = await User.findOneAndUpdate({ _id: account._id, isActive: true, passwordHash: account.passwordHash,
+    securityVersion: account.securityVersion }, { $set: { name } }, { returnDocument: 'after', runValidators: true });
+  if (!updated) throw new ApiError(401, 'Authentication required');
+  return publicUser(updated);
+}
+
 export async function changePassword(identity: Identity, current: string, next: string, secret: string) {
   const account = await currentAccount(identity, secret);
   if (!account) throw new ApiError(401, 'Authentication required');
   if (!await verifyPassword(account.passwordHash, current)) throw new ApiError(403, 'Current password is incorrect');
   const passwordHash = await hashPassword(next);
   const result = await User.updateOne(
-    { _id: account._id, isActive: true, passwordHash: account.passwordHash },
+    { _id: account._id, isActive: true, passwordHash: account.passwordHash, securityVersion: account.securityVersion },
     { $set: { passwordHash } },
   );
   if (result.modifiedCount !== 1) throw new ApiError(401, 'Authentication required');

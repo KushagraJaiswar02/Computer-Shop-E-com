@@ -68,15 +68,3 @@ export async function productsPage(params: URLSearchParams) {
   const data = record(await api(`/api/products?${query}`));
   return { products: list(data.products, product), total: integer(data.total), page: integer(data.page), limit: integer(data.limit) };
 }
-
-// Existing home rails, category counts and brand directories need a complete public index.
-export async function publicIndex() {
-  const rows = new Map<string, Product>();
-  const first = await productsPage(new URLSearchParams({ limit: '100' }));
-  first.products.forEach(p => rows.set(p.id, p));
-  for (let page = 2; page <= Math.ceil(first.total / 100); page++) {
-    const result = await productsPage(new URLSearchParams({ limit: '100', page: String(page) }));
-    result.products.forEach(p => rows.set(p.id, p));
-  }
-  return [...rows.values()];
-}

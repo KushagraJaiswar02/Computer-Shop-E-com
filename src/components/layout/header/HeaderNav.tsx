@@ -111,7 +111,7 @@ export const HeaderNav: React.FC = () => {
               {selected ? <>
                 <div className="mb-5 flex items-start justify-between gap-6">
                   <div><h2 className="text-lg font-bold text-main dark:text-main">{selected.name}</h2><p className="mt-1 max-w-xl text-xs leading-relaxed text-muted dark:text-muted">{selected.description}</p></div>
-                  <span className="shrink-0 text-xs text-muted dark:text-muted">{selected.count} {selected.count === 1 ? 'product' : 'products'}</span>
+
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   {selected.subcategories.length ? selected.subcategories.map(subcategory => <Link key={subcategory.id} to={subcategory.href} className="category-menu-subcategory" onClick={() => closeMenu()}><span>{subcategory.name}</span><ArrowRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /></Link>) : available.map(category => <Link key={category.id} to={category.href} className="category-menu-subcategory" onClick={() => closeMenu()}>{category.name}<ArrowRight aria-hidden="true" className="h-3.5 w-3.5" /></Link>)}

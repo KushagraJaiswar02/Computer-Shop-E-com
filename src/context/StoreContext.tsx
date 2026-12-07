@@ -22,11 +22,13 @@ import { adminConfig } from '../config/admin';
 import { makeDemoCatalog } from '../demo/catalog';
 import { createDemoEnquiries, createDemoOrders } from '../demo/activity';
 
-import { categories as loadCategories, publicIndex } from '../services/catalog';
+import { categories as loadCategories, productsPage, bySlug } from '../services/catalog';
+import { useLocation } from 'react-router-dom';
 import { useCatalogRequest } from '../features/catalog/useCatalog';
 
 async function loadPublicCatalogue() {
-  const [products, categories] = await Promise.all([publicIndex(), loadCategories()]);
+  const [page, categories] = await Promise.all([productsPage(new URLSearchParams({limit:'24',sort:'featured'})), loadCategories()]);
+  const products = page.products;
   const brands = new Map<string, Brand>();
   for (const p of products) {
     if (!brands.has(p.brandId)) brands.set(p.brandId, {
@@ -40,7 +42,18 @@ export const CatalogueContext = createContext({ loading: true, error: undefined 
 export function PublicCatalogueProvider({ children }: { children: ReactNode }) {
   const store = useBaseStore();
   const result = useCatalogRequest('catalogue', loadPublicCatalogue);
-  const catalogue = result.data ?? { products: [], categories: [], brands: [] };
+  const pathname = useLocation().pathname;
+  const selectedIds = pathname === '/wishlist' ? store.wishlist : pathname === '/compare' ? store.compareList : [];
+  const selectedKey = JSON.stringify(selectedIds);
+  const [selected, setSelected] = useState<Product[]>([]);
+  useEffect(() => {
+    let active = true;
+    const ids = JSON.parse(selectedKey) as string[];
+    Promise.all(ids.map(id => bySlug(id))).then(rows => { if (active) setSelected(rows.filter((p): p is Product => p !== null)); }).catch(() => { if (active) setSelected([]); });
+    return () => { active = false; };
+  }, [selectedKey]);
+  const base = result.data ?? { products: [], categories: [], brands: [] };
+  const catalogue = {...base, products: [...new Map([...base.products, ...selected].map(p => [p.id,p])).values()]};
   return <CatalogueContext.Provider value={result}><StoreContext.Provider value={{...store, ...catalogue}}>
     {children}
   </StoreContext.Provider></CatalogueContext.Provider>;

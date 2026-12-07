@@ -1,6 +1,6 @@
 export const accountConfig = {
   SHOW_ADDRESSES: true,
-  SHOW_CARD_DETAILS: true,
+  SHOW_CARD_DETAILS: false,
   CARD_NETWORKS: ['Visa', 'Mastercard', 'RuPay', 'American Express', 'Other'],
   ORDER_MODE: 'orders' as 'orders' | 'enquiries',
   ENABLE_DEMO_SEED: true,

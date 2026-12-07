@@ -17,18 +17,9 @@ export const ShopPage: React.FC = () => {
   const { products, categories, brands } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Derive dynamic price bounds from the product catalog data
-  const allPrices = useMemo(() => {
-    return products.map((p) => p.price).filter((p) => Number.isFinite(p) && p >= 0);
-  }, [products]);
-
-  const minDataPrice = useMemo(() => {
-    return allPrices.length > 0 ? Math.floor(Math.min(...allPrices)) : 0;
-  }, [allPrices]);
-
-  const maxDataPrice = useMemo(() => {
-    return allPrices.length > 0 ? Math.ceil(Math.max(...allPrices)) : 500000;
-  }, [allPrices]);
+  // The API supports prices from zero through 100,000,000 rupees.
+  const minDataPrice = 0;
+  const maxDataPrice = 100_000_000;
 
   // Read URL search params
   const activeCategory = searchParams.get('category') || '';

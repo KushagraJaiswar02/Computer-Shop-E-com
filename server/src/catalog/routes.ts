@@ -53,6 +53,11 @@ export function adminCatalog(catalog: Catalog, authenticate: RequestHandler) {
     await catalog.setPublication(req.user!.id, slug.parse(req.params.slug), publish.parse(req.body).published);
     res.sendStatus(204);
   });
+  api.post('/products/:slug/restore', async (req,res) => {
+    emptyBody.parse(req.query); emptyBody.parse(req.body);
+    await catalog.restore(req.user!.id,slug.parse(req.params.slug));
+    res.sendStatus(204);
+  });
   api.delete('/products/:slug', async (req, res) => {
     emptyBody.parse(req.body);
     await catalog.setPublication(req.user!.id, slug.parse(req.params.slug), false, true);

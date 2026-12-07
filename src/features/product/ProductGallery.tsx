@@ -1,3 +1,4 @@
+import { ProductImage } from '../../components/common/ProductImage';
 import React, { useState } from 'react';
 
 interface ProductGalleryProps {
@@ -24,7 +25,7 @@ export const ProductGallery: React.FC<ProductGalleryProps> = ({
           </div>
         ) : null}
 
-        {activeImage ? <img
+        {activeImage ? <ProductImage
           src={activeImage}
           alt={name}
           className="max-h-full max-w-full object-contain transition-transform duration-200 hover:scale-105"
@@ -47,7 +48,7 @@ export const ProductGallery: React.FC<ProductGalleryProps> = ({
               }`}
               aria-label={`View image ${idx + 1}`}
             >
-              <img src={img} alt="" className="max-h-full max-w-full object-contain" />
+              <ProductImage src={img} alt={`${name} thumbnail ${idx+1}`} className="max-h-full max-w-full object-contain" />
             </button>
           ))}
         </div>

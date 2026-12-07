@@ -6,6 +6,7 @@ const password = z.string().min(15).max(128).refine(value => value.trim().length
 const currentPassword = z.string().min(1).max(128);
 
 export const registration = z.strictObject({ name: z.string().trim().min(2).max(80), email: accountEmail, password });
+export const profileUpdate = z.strictObject({ name: z.string().trim().min(2).max(80) });
 export const login = z.strictObject({ email: accountEmail, password: currentPassword });
 export const passwordChange = z.strictObject({ currentPassword, newPassword: password })
   .refine(input => input.currentPassword !== input.newPassword);

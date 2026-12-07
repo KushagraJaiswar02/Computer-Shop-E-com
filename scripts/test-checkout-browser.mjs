@@ -20,7 +20,7 @@ test('Razorpay window dismissal, failure and lost verification response recover 
   await connection.db.collection('products').insertOne({_id:'board',sku:'Board',name:'Board',categoryId:'boards',priceMinor:12345,
     stock:1,published:true,archived:false,createdAt:new Date(),updatedAt:new Date(),brandId:'maker',brandName:'Maker',images:[],
     attributes:[],warrantyMonths:0,discountPercent:0,shortDescription:'',description:''});
-  await ctx.request.post(origin+'/api/cart/items',{headers,data:{productId:'board',quantity:1}});
+  await ctx.request.post(origin+'/api/cart/items',{headers,data:{productId:'board',quantity:1,expectedRevision:0}});
   await page.route('https://checkout.razorpay.com/v1/checkout.js',route=>route.fulfill({contentType:'application/javascript',
     body:`window.Razorpay=class {constructor(options){this.options=options;window.testPopup=this;}open(){window.opens=(window.opens||0)+1;}on(_,cb){this.fail=cb;}close(){this.options.modal.ondismiss();}}`}));
   await go('/checkout');
@@ -51,7 +51,7 @@ test('online checkout recovery on desktop and mobile',async t=>{
   const {origin,ctx,connection,page,go}=await storeBrowser(t);
   const api=ctx.request;
   const email='checkout@example.test', password=randomUUID();
-  const post=(path,data,token)=>api.post(origin+'/api/'+path,{data,headers:{Origin:origin,'X-CSRF-Token':token}});
+  const post=async(path,data,token)=>{if(path==='cart/items'){const cart=await (await api.get(origin+'/api/cart')).json();data={...data,expectedRevision:cart.revision};}return api.post(origin+'/api/'+path,{data,headers:{Origin:origin,'X-CSRF-Token':token}});};
   const bootstrap=await api.post(origin+'/api/auth/csrf',{headers:{Origin:origin,'X-CSRF-Bootstrap':'1'}});
   assert.equal((await api.get(origin+'/api/checkout/preview')).status(),401);
   assert.equal((await api.get(origin+'/api/orders')).status(),401);
@@ -108,7 +108,8 @@ test('online checkout recovery on desktop and mobile',async t=>{
       assert(page.url().endsWith(created._id));
       assert.equal(await db.collection('orders').countDocuments({}),1);
       assert.equal((await post('orders/'+created._id+'/cancel',{},csrf)).status(),200);
-      assert.equal((await api.delete(origin+'/api/cart',{headers:{Origin:origin,'X-CSRF-Token':csrf},data:{}})).status(),200);
+      const currentCart=await (await api.get(origin+'/api/cart')).json();
+      assert.equal((await api.delete(origin+'/api/cart',{headers:{Origin:origin,'X-CSRF-Token':csrf},data:{expectedRevision:currentCart.revision}})).status(),200);
     }else{
       await page.getByText('Online payment integration is not available yet.',{exact:false}).waitFor();
       const checkoutResponse=page.waitForResponse(response=>response.url().endsWith('/api/checkout')&&response.request().method()==='POST');

@@ -34,7 +34,12 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     const {order}=await orders.checkout(owner,await input(owner,'online'));
     return {owner,id,order};
   };
-  const verify = order => orders.acceptVerifiedPayment({orderId:order.id,amountMinor:order.totalMinor,reference:randomUUID(),currency:'INR'});
+  const verify = async order => {
+    const reference=randomUUID(), providerOrderId='order_'+randomUUID().replaceAll('-',''), stored=await rows.findOne({_id:order.id}),now=new Date();
+    await db.collection('razorpayOrders').insertOne({_id:order.id,customerId:stored.customerId,provider:'razorpay-test',providerOrderId,amountMinor:order.totalMinor,currency:'INR',createdAt:now,updatedAt:now,leaseUntil:now});
+    await db.collection('razorpayPayments').insertOne({_id:reference,shopOrderId:order.id,providerOrderId,amountMinor:order.totalMinor,currency:'INR',providerStatus:'captured',status:'processing',createdAt:now,updatedAt:now});
+    return orders.acceptVerifiedPayment({orderId:order.id,amountMinor:order.totalMinor,reference,currency:'INR'});
+  };
   await t.test('admin filtering, fulfilment history and cancellation use authoritative orders',async()=>{
     const {owner,id,order}=await newOnline();
     const query={page:1,limit:1,sort:'date-desc',q:order.id};
@@ -116,6 +121,9 @@ test('checkout inventory and order contracts',liveOptions,async t => {
     assert.equal((await orders.list(1,10,bob)).total,0);
     await assert.rejects(orders.fulfil(id,'processing','admin'),{status:409});
     const payment={orderId:id,amountMinor:order.totalMinor,reference:randomUUID(),currency:'INR'};
+    const providerOrderId='order_'+randomUUID().replaceAll('-',''), now=new Date();
+    await db.collection('razorpayOrders').insertOne({_id:id,customerId:alice,provider:'razorpay-test',providerOrderId,amountMinor:order.totalMinor,currency:'INR',createdAt:now,updatedAt:now,leaseUntil:now});
+    await db.collection('razorpayPayments').insertOne({_id:payment.reference,shopOrderId:id,providerOrderId,amountMinor:order.totalMinor,currency:'INR',providerStatus:'captured',status:'processing',createdAt:now,updatedAt:now});
     await orders.acceptVerifiedPayment(payment);
     const consumedAudit=await audit.findOne({orderId:id,target:a,action:'order.consume'});
     assert.deepEqual([consumedAudit.previousAvailable,consumedAudit.newAvailable,consumedAudit.previousReserved,consumedAudit.newReserved],[8,8,2,0]);

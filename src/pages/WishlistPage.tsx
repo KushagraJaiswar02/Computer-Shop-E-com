@@ -30,7 +30,7 @@ export const WishlistPage: React.FC = () => {
               Saved Hardware ({savedProducts.length})
             </h1>
             <p className="text-xs sm:text-sm text-muted dark:text-muted mt-0.5">
-              Items saved for upcoming custom PC builds or upgrade cycles.
+              Saved only in this browser. Your wishlist does not sync between devices.
             </p>
           </div>
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from './useAuth';
 import { errorMessage, FieldErrors, validatePassword } from '../../services/account/validation';
@@ -10,6 +10,21 @@ import { AccountCards } from './AccountCards';
 export const AccountDetails: React.FC = () => {
   const auth = useAuth();
   const navigate = useNavigate();
+  const [name, setName] = useState(auth.user?.name ?? '');
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileMessage, setProfileMessage] = useState({ error: '', success: '' });
+  const profileLock = useRef(false);
+  useEffect(() => { setName(auth.user?.name ?? ''); }, [auth.user?.id, auth.user?.name]);
+  const saveProfile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (profileLock.current) return;
+    profileLock.current = true; setProfileBusy(true); setProfileMessage({ error: '', success: '' });
+    try {
+      await auth.updateProfile(name);
+      setProfileMessage({error:'',success:'Profile updated.'});
+    } catch (failure) { setProfileMessage({error:errorMessage(failure),success:''}); }
+    finally { profileLock.current = false; setProfileBusy(false); }
+  };
   const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [passwordErrors, setPasswordErrors] = useState<FieldErrors>({});
   const [passwordBusy, setPasswordBusy] = useState(false);
@@ -23,7 +38,7 @@ export const AccountDetails: React.FC = () => {
     finally { setPasswordBusy(false); }
   };
   return <div className="space-y-5"><h1 className="text-2xl font-bold">Account details</h1>
-    <section className={panelClass}><h2 className="mb-4 text-base font-semibold">Profile</h2><dl className="grid gap-4 sm:grid-cols-2"><div><dt>Full name</dt><dd>{auth.user?.name}</dd></div><div><dt>Email address</dt><dd>{auth.user?.email}</dd></div></dl></section>
+    <section className={panelClass}><h2 className="mb-4 text-base font-semibold">Profile</h2><form onSubmit={saveProfile} className="space-y-4"><AccountField label="Full name" required minLength={2} maxLength={80} value={name} onChange={setName}/><p>Email address · {auth.user?.email}</p><FormMessage {...profileMessage}/><button className={buttonClass} type="submit" disabled={profileBusy || auth.busy || name.trim() === auth.user?.name}>{profileBusy ? 'Saving…' : 'Save profile'}</button></form></section>
     {accountConfig.SHOW_ADDRESSES && <AccountAddresses embedded />}
     {accountConfig.SHOW_CARD_DETAILS && <AccountCards />}
     <section className={panelClass}><h2 className="mb-4 text-base font-semibold">Change password</h2><form noValidate onSubmit={changePassword} className="space-y-4">

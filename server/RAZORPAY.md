@@ -44,3 +44,11 @@ From the repository root run `pnpm --filter @compshop/server run build`, then `n
 Before inviting test customers, use the real Test Mode credentials on the HTTPS staging site. Match the shop order and Razorpay IDs, capture amount, failed attempt, browser-loss webhook delivery, paid cancellation and full processed refund in the Dashboard and staff Orders page. Redeliver a webhook and verify stock and refund counts stay stable.
 
 Live Mode requires a separate reviewed rollout, isolated live credentials and data, verified capture/refund operations, alerts and reconciliation ownership, and repeated staging acceptance. The configuration validator rejects live mode and live key IDs.
+
+## Group 5B safety changes and limitations
+
+Paid cancellation or return now fails closed unless the captured Razorpay payment, provider binding, shop order, amount and INR currency match. The refund worker rechecks the relationship before sending or polling an existing refund job. Historical mismatches require manual investigation.
+
+The payment worker periodically checks known Razorpay order payments using bounded batches, a MongoDB lease, recorded outcomes and backoff. It can recover a capture without browser or webhook delivery; a late capture remains a reconciliation exception and never consumes released inventory. Existing bindings without the new scheduling field are not automatically backfilled. Review `PAYMENT-HARDENING-DESIGN.md` for the rollout and monitoring requirements.
+
+A cross-device payment launch lock and coordination with order expiry remain unimplemented. Do not treat this work as production-ready or assume that a failure event proves a payment cannot later be captured. No real provider or webhook verification was performed in this stage.
