@@ -1,15 +1,19 @@
 import { brandConfig } from '../../config/brand';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Building2, ChevronLeft, ChevronRight, Pause, Play, Sparkles, Tag } from 'lucide-react';
+import { Home, LayoutGrid, Gamepad2, ArrowRight, Building2, ChevronLeft, ChevronRight, Pause, Play, Sparkles, Tag } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { formatPrice } from '../../lib/utils';
-import type { HeroMode, HeroSlide } from '../../types';
+import { DEFAULT_HOMEPAGE_CONFIG } from '../../data/mockData';
+import type { HeroMode } from '../../types';
 
-const heroModes: { id: HeroMode; label: string; to: string }[] = [
-  { id: 'hot_deals', label: 'Hot Deals', to: '/shop?deal=true' },
-  { id: 'brands', label: 'Brands', to: '/brands' },
-  { id: 'new_arrivals', label: 'New Arrivals', to: '/shop?sort=newest' },
+const heroModes: { id: HeroMode; icon: typeof Home; label: string; to: string }[] = [
+  { id: 'hot_deals', icon: Tag, label: 'Hot Deals', to: '/shop?deal=true' },
+  { id: 'brands', icon: Building2, label: 'Brands', to: '/brands' },
+  { id: 'new_arrivals', icon: Sparkles, label: 'New Arrivals', to: '/shop?sort=newest' },
+  { id: 'home', icon: Home, label: 'Home', to: '/' },
+  { id: 'shop', icon: LayoutGrid, label: 'Shop', to: '/shop' },
+  { id: 'gaming', icon: Gamepad2, label: 'Gaming', to: '/gaming' },
 ];
 
 export const HeroBanner: React.FC = () => {
@@ -39,6 +43,9 @@ export const HeroBanner: React.FC = () => {
   const datedProducts = [...products].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   const arrivalProduct = datedProducts.find(product => product.isNewArrival) || datedProducts[0];
 
+  const homeProduct = products.find(product => product.isFeatured);
+  const shopProduct = products[0];
+  const gamingProduct = products.find(product => /gaming/i.test(product.name));
   const modeData: Record<HeroMode, {
     eyebrow: string;
     title: string;
@@ -50,6 +57,24 @@ export const HeroBanner: React.FC = () => {
     imagePosition: string;
     textPosition: 'left' | 'right';
   }> = {
+    home: {
+      eyebrow: 'HOME', title: 'Welcome to ComputerShop', description: 'Explore the hardware collections in our store.',
+      ctaLabel: 'Explore the catalog', ctaUrl: '/shop',
+      imageUrl: homeProduct?.images[0] || '', imageAlt: homeProduct?.name || '',
+      imagePosition: 'center center', textPosition: 'left',
+    },
+    shop: {
+      eyebrow: 'SHOP', title: 'Shop computer hardware', description: 'Browse components, peripherals and complete systems.',
+      ctaLabel: 'Browse all products', ctaUrl: '/shop',
+      imageUrl: shopProduct?.images[0] || '', imageAlt: shopProduct?.name || '',
+      imagePosition: 'center center', textPosition: 'left',
+    },
+    gaming: {
+      eyebrow: 'GAMING', title: 'Gaming hardware', description: 'Explore components and accessories for your gaming setup.',
+      ctaLabel: 'Explore gaming', ctaUrl: '/gaming',
+      imageUrl: gamingProduct?.images[0] || '', imageAlt: gamingProduct?.name || '',
+      imagePosition: 'center center', textPosition: 'left',
+    },
     hot_deals: {
       eyebrow: 'HOT DEALS',
       title: 'Offers on selected computer hardware',
@@ -85,25 +110,7 @@ export const HeroBanner: React.FC = () => {
     },
   };
 
-  const fallbackSlides = heroModes
-    .filter(mode => !configuredSlides.some(slide => slide.heroMode === mode.id))
-    .map((mode, index): HeroSlide => ({
-      id: `catalog-${mode.id}`,
-      heroMode: mode.id,
-      title: modeData[mode.id].title,
-      description: modeData[mode.id].description,
-      eyebrow: modeData[mode.id].eyebrow,
-      imageUrl: modeData[mode.id].imageUrl,
-      imageAlt: modeData[mode.id].imageAlt,
-      imagePosition: 'center center',
-      textPosition: 'left',
-      ctaLabel: modeData[mode.id].ctaLabel,
-      ctaUrl: modeData[mode.id].ctaUrl,
-      isActive: true,
-      sortOrder: configuredSlides.length + index,
-    }));
-  const slides = [...configuredSlides, ...fallbackSlides];
-
+  const slides = configuredSlides;
   const activeIndex = Math.max(0, slides.findIndex(slide => slide.id === activeId));
   const slide = slides[activeIndex] || slides[0];
   const activeMode = slide?.heroMode || heroModes[0].id;
@@ -122,9 +129,10 @@ export const HeroBanner: React.FC = () => {
     imagePosition: slide.useCustomImage ? slide.imagePosition || 'center center' : activeModeData.imagePosition,
     textPosition: slide.textPosition || 'left',
   } : modeData.hot_deals;
-  const imageFailed = slide ? failedImages.includes(slide.id) : false;
-  const imageUrl = content.imageUrl || activeModeData.imageUrl;
-  const showImage = Boolean(imageUrl) && !imageFailed;
+  const defaultImage = DEFAULT_HOMEPAGE_CONFIG.heroSlides.find(item => item.heroMode === activeMode)?.imageUrl;
+  const requestedImage = slide?.useCustomImage ? slide.imageUrl : defaultImage;
+  const imageUrl = requestedImage && !failedImages.includes(requestedImage) ? requestedImage : defaultImage;
+  const showImage = imageUrl && !failedImages.includes(imageUrl);
   const paused = interacting || manuallyPaused;
 
   useEffect(() => {
@@ -194,18 +202,34 @@ export const HeroBanner: React.FC = () => {
     </div>
   ) : null;
 
+  if (!slide) return null;
   return (
-    <section className="relative w-full overflow-hidden border-b border-border/80 bg-surface/70 pt-4 transition-colors dark:border-border/80 dark:bg-surface/55 sm:pt-6">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-surface/95 to-transparent dark:from-surface/95" />
-      <div className="shop-container">
+    <section className="store-hero relative isolate w-full overflow-hidden" data-copy-side={content.textPosition}>
+      {showImage && (
+        <div className="hero-art">
+          <picture>
+            {imageUrl === requestedImage && slide?.useCustomImage && slide.mobileImageUrl && <source media="(max-width: 639px)" srcSet={slide.mobileImageUrl} />}
+            <img
+              key={`${slide?.id}-${imageUrl}`}
+              src={imageUrl}
+              alt={slide.useCustomImage ? slide.imageAlt || '' : ''}
+              className="h-full w-full object-cover"
+              style={{ objectPosition: content.imagePosition || 'center center' }}
+              onError={() => slide && setFailedImages(items => items.includes(imageUrl) ? items : [...items, imageUrl])}
+              ref={image => image?.setAttribute('fetchpriority', activeIndex === 0 ? 'high' : 'auto')}
+            />
+          </picture>
+        </div>
+      )}
+      <div className="shop-container relative">
         <div className="grid min-w-0 lg:grid-cols-[176px_minmax(0,1fr)]">
-          <nav aria-label="Hero collections" className="border-b border-border py-3 dark:border-border lg:flex lg:flex-col lg:justify-center lg:border-b-0 lg:border-r lg:py-8 lg:pr-4">
+          <nav aria-label="Hero collections" className="explore-rail py-3 lg:flex lg:flex-col lg:justify-center lg:py-8 lg:pr-4">
             <p className="mb-3 hidden px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-muted dark:text-muted lg:block">Explore the store</p>
             <div className="grid grid-cols-3 gap-1 lg:grid-cols-1 lg:gap-2">
-              {heroModes.map((mode, index) => {
-                const Icon = index === 0 ? Tag : index === 1 ? Building2 : Sparkles;
+              {heroModes.map((mode) => {
+                const Icon = mode.icon;
                 return (
-                  <Link key={mode.id} to={mode.to} className="group inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg px-1 text-[11px] font-semibold text-main transition-colors hover:bg-accent/10 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-main hover:bg-accent/10 dark:hover:text-accent sm:gap-2 sm:px-3 sm:text-xs lg:justify-start">
+                  <Link key={mode.id} data-active={activeMode === mode.id} to={mode.to} className="group inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg px-1 text-[11px] font-semibold text-main transition-colors hover:bg-accent/10 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-main hover:bg-accent/10 dark:hover:text-accent sm:gap-2 sm:px-3 sm:text-xs lg:justify-start">
                     <Icon className="h-4 w-4 shrink-0 text-accent dark:text-accent" aria-hidden="true" />
                     <span>{mode.label}</span>
                     <ChevronRight className="ml-auto hidden h-3.5 w-3.5 text-muted group-hover:text-accent lg:block" aria-hidden="true" />
@@ -215,7 +239,7 @@ export const HeroBanner: React.FC = () => {
             </div>
           </nav>
           <div
-            className={`relative isolate grid min-w-0 grid-cols-1 pb-16 sm:min-h-[400px] sm:pb-0 ${content.textPosition === 'right' ? 'sm:grid-cols-[minmax(0,55fr)_minmax(0,45fr)] lg:grid-cols-[minmax(0,60fr)_minmax(0,40fr)]' : 'sm:grid-cols-[minmax(0,45fr)_minmax(0,55fr)] lg:grid-cols-[minmax(0,40fr)_minmax(0,60fr)]'}`}
+            className={`hero-carousel relative grid min-w-0 grid-cols-1 pb-16 sm:min-h-[400px] sm:pb-0 ${content.textPosition === 'right' ? 'sm:grid-cols-[minmax(0,55fr)_minmax(0,45fr)] lg:grid-cols-[minmax(0,60fr)_minmax(0,40fr)]' : 'sm:grid-cols-[minmax(0,45fr)_minmax(0,55fr)] lg:grid-cols-[minmax(0,40fr)_minmax(0,60fr)]'}`}
             onMouseEnter={() => setInteracting(true)}
             onMouseLeave={() => setInteracting(false)}
             onFocusCapture={() => setInteracting(true)}
@@ -235,27 +259,8 @@ export const HeroBanner: React.FC = () => {
               </div>
             </div>
 
-            {showImage ? (
-              <div className={`relative min-w-0 overflow-hidden sm:overflow-visible ${content.textPosition === 'right' ? 'sm:col-start-1 sm:row-start-1' : ''}`}>
-                <picture className={`pointer-events-none block h-48 w-full sm:absolute sm:inset-y-0 sm:h-full sm:w-[125%] sm:[mask-composite:intersect] ${content.textPosition === 'right' ? 'sm:left-0 sm:[mask-image:linear-gradient(to_bottom,transparent,black_24px),linear-gradient(to_left,transparent,rgb(var(--color-overlay)/0.04)_15%,rgb(var(--color-overlay)/0.25)_30%,rgb(var(--color-overlay)/0.65)_45%,black_60%)]' : 'sm:right-0 sm:[mask-image:linear-gradient(to_bottom,transparent,black_24px),linear-gradient(to_right,transparent,rgb(var(--color-overlay)/0.04)_15%,rgb(var(--color-overlay)/0.25)_30%,rgb(var(--color-overlay)/0.65)_45%,black_60%)]'}`}>
-                  {slide?.useCustomImage && slide.mobileImageUrl && <source media="(max-width: 639px)" srcSet={slide.mobileImageUrl} />}
-                  <img
-                    key={`${slide?.id}-${imageUrl}`}
-                    src={imageUrl}
-                    alt={content.imageAlt || content.title}
-                    className={`h-full w-full object-cover ${!reducedMotion ? 'animate-fade-in' : ''}`}
-                    style={{ objectPosition: content.imagePosition || 'center center' }}
-                    onError={() => slide && setFailedImages(items => items.includes(slide.id) ? items : [...items, slide.id])}
-                    ref={image => image?.setAttribute('fetchpriority', activeIndex === 0 ? 'high' : 'auto')}
-                  />
-                </picture>
-              </div>
-            ) : (
-              <div className={`hidden items-center justify-center text-8xl font-black tracking-tighter text-accent/10 dark:text-accent/10 sm:flex ${content.textPosition === 'right' ? 'sm:col-start-1 sm:row-start-1' : ''}`} aria-hidden="true">CS</div>
-            )}
-
             {slides.length > 1 && (
-              <div className="absolute inset-x-0 bottom-3 z-20 flex items-center justify-between gap-3 pr-12 sm:bottom-4 sm:left-6 sm:pr-3 lg:left-8">
+              <div className="hero-controls absolute inset-x-0 bottom-3 z-20 flex items-center justify-between gap-3 pr-12 sm:bottom-4 sm:left-6 sm:pr-3 lg:left-8">
                 <div className="flex items-center gap-1.5" role="group" aria-label="Choose promotional slide">
                   {slides.map((item, index) => (
                     <button

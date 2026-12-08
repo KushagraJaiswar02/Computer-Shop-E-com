@@ -31,7 +31,7 @@ export const ComparePage: React.FC = () => {
               Component Comparison ({compareProducts.length}/4)
             </h1>
             <p className="text-xs sm:text-sm text-muted dark:text-muted mt-0.5">
-              Inspect technical differences, memory bandwidth, clocks, and form-factors side-by-side.
+              Compare specifications side by side. Your selection is saved in this browser.
             </p>
           </div>
 

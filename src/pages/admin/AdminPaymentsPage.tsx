@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { amount, useLoad } from '../../features/checkout/Orders';
+import { providerPaymentLabel, refundLabel } from '../../features/checkout/paymentLabels';
 import { AdminButton, AdminModal, Badge, PageHeading, Panel } from './AdminUi';
 
 type OrderInfo={id?:string;status?:string;paymentStatus?:string;customerName?:string;customerEmail?:string};
@@ -17,8 +18,15 @@ const issueText:Record<string,string>={missing_order:'Associated shop order is m
   amount_or_currency_mismatch:'Payment and order amount or currency differ',provider_order_mismatch:'Provider order identifiers differ',
   reconciliation_required:'Payment requires reconciliation',outcome_pending_investigation:'Payment processing needs investigation',
   capture_order_needs_investigation:'Captured payment and order state need investigation',payment_order_status_mismatch:'Paid payment and order payment status differ',
-  refund_missing_payment:'Refund has no matching payment record',refund_payment_mismatch:'Refund and payment records differ',refund_needs_followup:'Refund needs follow-up'};
+  refund_missing_payment:'Refund has no matching payment record',refund_payment_mismatch:'Refund and payment records differ',refund_needs_followup:'Refund needs follow-up',
+  provider_check_error:'The provider lookup failed. The payment outcome is unconfirmed.',
+  provider_check_mismatch:'Provider records did not match the shop payment details.',
+  provider_check_unresolved:'The provider lookup did not establish a final payment outcome.'};
 const confirmedIssues=new Set(['missing_order','missing_binding','amount_or_currency_mismatch','provider_order_mismatch','refund_missing_payment','refund_payment_mismatch']);
+const issueDescription=(kind:string,issue:string) => kind==='binding' && issue==='missing_order'
+  ? 'The binding has no matching shop order or recorded attempt.'
+  : Object.prototype.hasOwnProperty.call(issueText,issue) ? issueText[issue] : 'Unrecognized check result. Review the technical code.';
+const eventProcessing=(status:string) => status==='retry' ? 'Needs retry' : status==='pending' ? 'Waiting to be handled' : status==='done' ? 'Handled' : 'Unrecognized processing status';
 
 function PaymentDetail({id,close}:{id:string;close:()=>void}) {
   const {data,error,reload}=useLoad<Detail>(`/api/admin/payments/${encodeURIComponent(id)}`);
@@ -29,10 +37,10 @@ function PaymentDetail({id,close}:{id:string;close:()=>void}) {
       <p>Shop order {data.order ? <Link className="au-link" to={`/admin/orders?order=${encodeURIComponent(id)}`}>{id}</Link> : 'not found'}</p>
       {data.order && <p>{data.order.customerName ?? 'Customer unavailable'} · {data.order.customerEmail ?? 'Email unavailable'} · Order {data.order.status} · Order payment {data.order.paymentStatus}</p>}</Panel>
       <Panel title="Payment attempts">{data.attempts.length ? data.attempts.map(attempt=><div className="au-panel" key={attempt._id}><p>Internal {attempt.internalPaymentId ?? 'Not recorded'} · Razorpay {attempt._id}</p>
-        <p>{amount(attempt.amountMinor ?? 0)} {attempt.currency} · Payment {attempt.status} · Provider {attempt.providerStatus}</p>
+        <p>{amount(attempt.amountMinor ?? 0)} {attempt.currency} · Shop record {attempt.status} · {providerPaymentLabel(attempt.providerStatus)}</p>
         <p>Created {fmt(attempt.createdAt)} · Updated {fmt(attempt.updatedAt)} · Verified {fmt(attempt.verifiedAt)}{attempt.failureCode && ` · Failure ${attempt.failureCode}`}</p></div>) : <p>No payment attempt recorded.</p>}<small>Up to 100 recent attempts are shown.</small></Panel>
-      <Panel title="Refund">{data.refund ? <><p>{amount(data.refund.amount)} · {data.refund.status} · Payment {data.refund.paymentId}</p><p>Razorpay refund {data.refund.providerRefundId ?? 'Not assigned'} · Created {fmt(data.refund.createdAt)} · Updated {fmt(data.refund.updatedAt)}</p></> : <p>No refund record.</p>}</Panel>
-      <Panel title="Webhook events">{data.events.length ? data.events.map(event=><div className="au-panel" key={event._id}><p>{event._id} · Event {event.event.status} · Processing {event.status}</p><p>Payment {event.event.providerPaymentId ?? 'Not recorded'} · Refund {event.event.refundId ?? 'Not recorded'} · Occurred {event.event.occurredAtSeconds === undefined ? 'Not recorded' : new Date(event.event.occurredAtSeconds*1000).toLocaleString()} · Received {fmt(event.createdAt)} · Attempts {event.tries}</p></div>) : <p>No matching recorded events.</p>}<small>Up to 100 recent recorded events are shown.</small></Panel>
+      <Panel title="Refund">{data.refund ? <><p>{amount(data.refund.amount)} · {refundLabel(data.refund.status,data.refund.lastFailureAt)} · Payment {data.refund.paymentId}</p><p>Razorpay refund {data.refund.providerRefundId ?? 'Not assigned'} · Created {fmt(data.refund.createdAt)} · Updated {fmt(data.refund.updatedAt)}</p></> : <p>No refund record.</p>}</Panel>
+      <Panel title="Webhook events">{data.events.length ? data.events.map(event=><div className="au-panel" key={event._id}><p>{event._id} · Event {event.event.status} · {eventProcessing(event.status)}</p><p>Payment {event.event.providerPaymentId ?? 'Not recorded'} · Refund {event.event.refundId ?? 'Not recorded'} · Occurred {event.event.occurredAtSeconds === undefined ? 'Not recorded' : new Date(event.event.occurredAtSeconds*1000).toLocaleString()} · Received {fmt(event.createdAt)} · Attempts {event.tries}</p></div>) : <p>No matching recorded events.</p>}<small>Up to 100 recent recorded events are shown.</small></Panel>
     </div>}
   </AdminModal>;
 }
@@ -60,8 +68,8 @@ export function AdminPaymentsPage() {
     {error && <p role="alert">{error} <AdminButton onClick={reload}>Retry</AdminButton></p>}{!data && !error && <p>Loading payments…</p>}{data && !data.payments.length && <p>No matching payments.</p>}
     {!!data?.payments.length && <div className="au-table-wrap"><table className="au-table"><thead><tr><th>Order and customer</th><th>Amount</th><th>Provider IDs</th><th>Payment</th><th>Order</th><th>Order refund</th><th>Created</th><th>Details</th></tr></thead><tbody>{data.payments.map(row=><tr key={`${row.binding.orderId}:${row.attempt?.id ?? 'pending'}`}>
       <td data-label="Order">{row.binding.orderId}<br/>{row.order?.customerName ?? 'Customer unavailable'}<br/>{row.order?.customerEmail ?? 'Email unavailable'}</td><td data-label="Amount">{amount(row.attempt?.amountMinor ?? row.binding.amountMinor)} {row.binding.currency}</td>
-      <td data-label="Provider">{row.binding.provider}<br/>{row.binding.providerOrderId ?? 'Order pending'}<br/>{row.attempt?.id ?? 'No payment ID'}</td><td data-label="Payment"><Badge>{label(row.paymentState)}</Badge><br/>{row.attempt?.providerStatus ?? 'Provider state unavailable'}</td>
-      <td data-label="Order status">{row.order?.status ?? 'Order unavailable'} · {row.order?.paymentStatus ?? 'Payment status unavailable'}</td><td data-label="Order refund">{row.refund?.status ?? 'None recorded'}{row.refund?.paymentId && <> · {row.refund.paymentId}</>}</td><td data-label="Created">{fmt(row.attempt?.createdAt ?? row.binding.createdAt)}</td>
+      <td data-label="Provider">{row.binding.provider}<br/>{row.binding.providerOrderId ?? 'Order pending'}<br/>{row.attempt?.id ?? 'No payment ID'}</td><td data-label="Payment"><Badge>{label(row.paymentState)}</Badge><br/>{providerPaymentLabel(row.attempt?.providerStatus)}</td>
+      <td data-label="Order status">{row.order?.status ?? 'Order unavailable'} · {row.order?.paymentStatus ?? 'Payment status unavailable'}</td><td data-label="Order refund">{row.refund ? refundLabel(row.refund.status,row.refund.lastFailureAt) : 'None recorded'}{row.refund?.paymentId && <> · {row.refund.paymentId}</>}</td><td data-label="Created">{fmt(row.attempt?.createdAt ?? row.binding.createdAt)}</td>
       <td data-label="Details"><AdminButton onClick={()=>setParams({order:row.binding.orderId})}>View payment</AdminButton></td></tr>)}</tbody></table></div>}
     {data && <Pagination page={filters.page} total={data.total} setPage={filters.setPage}/>}{selected && <PaymentDetail id={selected} close={()=>setParams({})}/>}
   </div>;
@@ -72,10 +80,11 @@ export function AdminRefundsPage() {
   return <div className="au-stack"><PageHeading title="Refunds" description="Full refunds queued by eligible cancellations or returns."/><Filters {...filters.props} statuses={['requested','pending','processed','failed']}/>
     {error && <p role="alert">{error} <AdminButton onClick={reload}>Retry</AdminButton></p>}{!data && !error && <p>Loading refunds…</p>}{data && !data.refunds.length && <p>No matching refunds.</p>}
     {!!data?.refunds.length && <div className="au-table-wrap"><table className="au-table"><thead><tr><th>Order</th><th>Payment</th><th>Refund</th><th>Amount</th><th>Status</th><th>Created</th><th>Details</th></tr></thead><tbody>{data.refunds.map(refund=><tr key={refund.orderId}>
-      <td data-label="Order">{refund.orderId}<br/>{refund.order?.customerName ?? 'Customer unavailable'}</td><td data-label="Payment">{refund.paymentId}</td><td data-label="Refund">{refund.providerRefundId ?? 'Not assigned'}</td><td data-label="Amount">{amount(refund.amount)} INR</td><td data-label="Status"><Badge>{refund.status}</Badge></td><td data-label="Created">{fmt(refund.createdAt)}</td><td data-label="Details"><AdminButton onClick={()=>setSelected(refund)}>View refund</AdminButton></td></tr>)}</tbody></table></div>}
+      <td data-label="Order">{refund.orderId}<br/>{refund.order?.customerName ?? 'Customer unavailable'}</td><td data-label="Payment">{refund.paymentId}</td><td data-label="Refund">{refund.providerRefundId ?? 'Not assigned'}</td><td data-label="Amount">{amount(refund.amount)} INR</td><td data-label="Status"><Badge>{refundLabel(refund.status,refund.lastFailureAt)}</Badge></td><td data-label="Created">{fmt(refund.createdAt)}</td><td data-label="Details"><AdminButton onClick={()=>setSelected(refund)}>View refund</AdminButton></td></tr>)}</tbody></table></div>}
     {data && <Pagination page={filters.page} total={data.total} setPage={filters.setPage}/>}{selected && <AdminModal title="Refund details" onClose={()=>setSelected(null)}><div className="au-stack"><p>Order <Link className="au-link" to={`/admin/orders?order=${encodeURIComponent(selected.orderId)}`}>{selected.orderId}</Link></p>
-      <p>Payment {selected.paymentId} · Razorpay refund {selected.providerRefundId ?? 'Not assigned'}</p><p>{amount(selected.amount)} INR · {selected.status}</p><p>Reason {selected.reason ?? 'Not recorded'} · Created {fmt(selected.createdAt)} · Updated {fmt(selected.updatedAt)}</p>
-      {selected.lastFailureAt && <p>Last provider request or lookup error {fmt(selected.lastFailureAt)}</p>}<p>Eligible full refunds are queued from order cancellation or the existing return workflow. Pending means the provider outcome is still being reconciled.</p></div></AdminModal>}
+      <p>Payment {selected.paymentId} · Razorpay refund {selected.providerRefundId ?? 'Not assigned'}</p><p>{amount(selected.amount)} INR · {refundLabel(selected.status,selected.lastFailureAt)}</p><p>Reason {selected.reason ?? 'Not recorded'} · Created {fmt(selected.createdAt)} · Updated {fmt(selected.updatedAt)}</p>
+      {selected.lastFailureAt && <p>Last provider request or lookup error {fmt(selected.lastFailureAt)}</p>}
+      <p>Queued refunds await processing. Only a processed server record confirms a refund. For failed or unconfirmed outcomes, compare the identifiers with Razorpay and follow the existing reconciliation process before taking further action.</p></div></AdminModal>}
   </div>;
 }
 export function AdminPaymentExceptionsPage() {
@@ -83,8 +92,9 @@ export function AdminPaymentExceptionsPage() {
   const {data,error,reload}=useLoad<{exceptions:Exception[];total:number}>(`/api/admin/payment-exceptions?page=${page}&limit=20`);
   return <div className="au-stack"><PageHeading title="Payment exceptions" description="Read-only checks on stored payment and refund records. Processing and pending states require investigation."/>
     {error && <p role="alert">{error} <AdminButton onClick={reload}>Retry</AdminButton></p>}{!data && !error && <p>Loading exceptions…</p>}{data && !data.exceptions.length && <p>No exceptions found in the checked records.</p>}
-    {data?.exceptions.map((item,index)=><Panel key={`${item.kind}-${item.orderId}-${item.paymentId}-${index}`}><p><strong>{label(item.kind)}</strong> · Order {item.orderId} · Payment {item.paymentId ?? 'Not recorded'}</p><p>Payment record {item.status} · Provider {item.providerStatus ?? 'Unknown'} · Order {item.orderStatus ?? 'Unavailable'} · Refund {item.refundStatus ?? 'None recorded'}</p>
-      <ul>{item.issues.map(issue=><li key={issue}>{confirmedIssues.has(issue) ? 'Recorded mismatch' : 'Investigate'} — {issueText[issue] ?? label(issue)}</li>)}</ul><p>Updated {fmt(item.updatedAt)}</p><Link className="au-link" to={`/admin/orders?order=${encodeURIComponent(item.orderId)}`}>View order</Link></Panel>)}
+    {data?.exceptions.map((item,index)=><Panel key={`${item.kind}-${item.orderId}-${item.paymentId}-${index}`}><p><strong>{label(item.kind)}</strong> · Order {item.orderId} · Provider order {item.providerOrderId ?? 'Not recorded'} · Payment {item.paymentId ?? 'Not recorded'}</p><p>Shop record {item.status} · {providerPaymentLabel(item.providerStatus)} · Order {item.orderStatus ?? 'Unavailable'} · {item.refundStatus ? refundLabel(item.refundStatus) : 'No refund recorded'}</p>
+      <ul>{item.issues.map(issue=><li key={issue}>{confirmedIssues.has(issue) && item.kind!=='binding' ? 'Recorded mismatch' : 'Investigate'} · {issueDescription(item.kind,issue)} <code>{issue}</code></li>)}</ul><p>Updated {fmt(item.updatedAt)}</p><Link className="au-link" to={`/admin/orders?order=${encodeURIComponent(item.orderId)}`}>View order</Link></Panel>)}
+    {data && !!data.exceptions.length && <p>Automatic reconciliation can retry or exhaust its check budget. These records omit the retry schedule and remaining attempts. For a persistent exception, match the stored identifiers in Razorpay and follow the existing staff reconciliation process.</p>}
     {data && <Pagination page={page} total={data.total} setPage={setPage}/>}
   </div>;
 }

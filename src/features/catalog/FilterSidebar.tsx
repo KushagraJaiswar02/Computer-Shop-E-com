@@ -4,7 +4,8 @@ import { Brand, Product } from '../../types';
 import { formatPrice } from '../../lib/utils';
 
 interface FilterSidebarProps {
-  brands: Brand[];
+  extraFilters?: React.ReactNode;
+  brands: Pick<Brand,'id'|'name'>[];
   products: Product[];
   activeBrands: string[];
   onToggleBrand: (brandId: string) => void;
@@ -19,7 +20,7 @@ interface FilterSidebarProps {
 }
 
 export const FilterSidebar: React.FC<FilterSidebarProps> = ({
-  brands,
+  extraFilters, brands,
   activeBrands,
   onToggleBrand,
   inStockOnly,
@@ -37,6 +38,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   const [isAvailabilityOpen, setIsAvailabilityOpen] = useState(false);
 
   // Search query within brand list
+  const [showAll,setShowAll] = useState(false);
   const [brandSearch, setBrandSearch] = useState('');
 
   // Local price input state for smooth typing
@@ -93,6 +95,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
         )}
       </div>
 
+      {extraFilters}
       {/* 1. Brand Section (Open by default) */}
       <div className="border-b border-border dark:border-border pb-4">
         <button
@@ -102,7 +105,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
           aria-expanded={isBrandOpen}
         >
           <span className="flex items-center gap-1.5">
-            <span>Brands in featured-sorted selection</span>
+            <span>Brand</span>
             {activeBrands.length > 0 && (
               <span className="text-[10px] text-accent dark:text-accent font-sans lowercase">
                 ({activeBrands.length} selected)
@@ -140,10 +143,11 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
               )}
             </div>
 
+            {!brandSearch && brands.length>4 && <button className="text-accent" onClick={()=>setShowAll(!showAll)}>{showAll?'Show fewer':'Show all brands'}</button>}
             {/* Scrollable brand list */}
             <div className="max-h-48 overflow-y-auto pr-1 space-y-0.5 scrollbar-thin">
               {filteredBrands.length > 0 ? (
-                filteredBrands.map((b) => {
+                (showAll || brandSearch ? filteredBrands : filteredBrands.slice(0,4)).map((b) => {
                   const isChecked = activeBrands.includes(b.id);
 
 

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Heart, ShoppingBag } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
@@ -7,14 +7,36 @@ import { KeycapButton } from '../components/common/KeycapButton';
 import { MotionList, productKey } from '../components/motion/MotionList';
 
 export const WishlistPage: React.FC = () => {
-  const { wishlist, products, addToCart, toggleWishlist } = useStore();
+  const { wishlist, products, addToCart, removeFromWishlist, setIsCartOpen, loading } = useStore();
+  const batchLock = useRef(false);
+  const [moving, setMoving] = useState(false);
+  const [moveMessage, setMoveMessage] = useState('');
 
   const savedProducts = useMemo(() => products.filter(p => wishlist.includes(p.id)), [products, wishlist]);
   const inStock = savedProducts.filter(product => product.stockStatus !== 'out_of_stock' && product.stock > 0);
   const moveToCart = async (product: typeof products[number]) => {
-    if (!await addToCart(product, 1)) return false;
-    if (wishlist.includes(product.id)) toggleWishlist(product.id);
+    if (batchLock.current || !await addToCart(product, 1)) return false;
+    removeFromWishlist(product.id);
     return true;
+  };
+  const moveAllToCart = async () => {
+    if (batchLock.current) return;
+    batchLock.current = true;
+    setMoving(true);
+    setMoveMessage('');
+    let moved = 0;
+    try {
+      for (const product of inStock) {
+        if (!await addToCart(product, 1, { openCart: false })) break;
+        removeFromWishlist(product.id);
+        moved++;
+      }
+      if (moved === inStock.length) setIsCartOpen(true);
+      else setMoveMessage(`${moved} of ${inStock.length} items moved. The remaining items are still saved. Check your cart before trying again.`);
+    } finally {
+      batchLock.current = false;
+      setMoving(false);
+    }
   };
 
   return (
@@ -38,15 +60,16 @@ export const WishlistPage: React.FC = () => {
             <div className="flex items-center gap-3">
               <KeycapButton
                 variant="primary"
-                onClick={() => inStock.forEach(moveToCart)}
-                disabled={inStock.length === 0}
+                onClick={() => void moveAllToCart()}
+                disabled={moving || loading || inStock.length === 0}
               >
-                <span className="inline-flex items-center gap-1.5"><ShoppingBag aria-hidden="true" className="w-4 h-4" />Move All In-Stock to Cart</span>
+                <span className="inline-flex items-center gap-1.5"><ShoppingBag aria-hidden="true" className="w-4 h-4" />{moving ? 'Moving saved items…' : 'Move All In-Stock to Cart'}</span>
               </KeycapButton>
             </div>
           )}
         </div>
 
+        {moveMessage && <p className="mb-4 text-sm text-main" role="status">{moveMessage}</p>}
         <MotionList items={savedProducts} itemKey={productKey} entranceId="wishlist" animateChanges className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4 sm:gap-4" empty={(
           <div className="py-20 text-center bg-surface dark:bg-surface rounded-2xl border border-border dark:border-border p-8 shadow-soft-card">
             <div className="w-16 h-16 rounded-full bg-danger/10 dark:bg-danger/10 text-danger-ink flex items-center justify-center mx-auto mb-4">

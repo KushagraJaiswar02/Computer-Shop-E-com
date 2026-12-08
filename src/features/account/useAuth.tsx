@@ -22,7 +22,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; services?: Acco
   const store = useBaseStore(), latest = useRef(store);
   latest.current = store;
   const location = useLocation();
-  const route = /^\/(account|admin)(\/|$)/.test(location.pathname) ? location.key : '';
+  // Query changes within an admin page can open or close a dialog.
+  const route = /^\/admin(\/|$)/.test(location.pathname) ? location.pathname
+    : /^\/account(\/|$)/.test(location.pathname) ? location.key : '';
   const [checkedRoute, setCheckedRoute] = useState<string | null>(null);
   const [user, setUser] = useState<AccountUser | null>(null);
   const [checking, setChecking] = useState(true), [busy, setBusy] = useState(false);
@@ -42,10 +44,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; services?: Acco
     if (identity.current) applyAccountBasket(latest.current, { wishlist: [] });
     identity.current = null; setRecordOwner(null); setUser(null); basketReady.current = false;
   }, []);
-  const accept = useCallback(async (next: AccountUser | null, ticket: number, mergeGuest = false) => {
+  const accept = useCallback(async (next: AccountUser | null, ticket: number, mergeGuest = false, wishlistAtCheck?: string[]) => {
     if (ticket !== sequence.current) return;
     if (!next) { if (identity.current) resetCsrf(); clearIdentity(); return; }
     const changed = identity.current?.id !== next.id;
+    const wishlistBeforeRead = !identity.current || !changed ? wishlistAtCheck ?? latest.current.wishlist : undefined;
     if (changed && !mergeGuest) resetCsrf();
     if (identity.current && changed) clearIdentity();
     identity.current = next; setRecordOwner(next); setUser(next);
@@ -56,7 +59,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; services?: Acco
         ? await services.basket.mergeGuestIntoAccount({ wishlist: latest.current.wishlist }, crypto.randomUUID())
         : await services.basket.get();
       if (ticket !== sequence.current) return;
-      applyAccountBasket(latest.current, basket);
+      const current = latest.current;
+      if (wishlistBeforeRead && current.wishlist !== wishlistBeforeRead) {
+        // Preserve explicit clicks made while restoring this browser's saved basket.
+        const before = new Set(wishlistBeforeRead);
+        const selected = new Set(current.wishlist);
+        const saved = new Set(basket.wishlist.filter(id => !before.has(id) || selected.has(id)));
+        for (const id of selected) {
+          if (!before.has(id)) saved.add(id);
+        }
+        applyAccountBasket(current, { wishlist: [...saved] });
+      } else {
+        applyAccountBasket(current, basket);
+      }
       basketReady.current = true; setBasketError('');
     } catch (failure) { if (ticket === sequence.current) setBasketError(errorMessage(failure)); }
   }, [services, clearIdentity]);
@@ -91,9 +106,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; services?: Acco
   useEffect(() => {
     if (locked.current) { pendingRefresh.current = true; return; }
     const ticket = ++sequence.current;
+    const wishlistAtCheck = latest.current.wishlist;
     setChecking(true); setError('');
     (async () => {
-      try { await accept(await services.auth.getCurrentUser(), ticket); }
+      try { await accept(await services.auth.getCurrentUser(), ticket, false, wishlistAtCheck); }
       catch (failure) {
         if (ticket === sequence.current) { setRecordOwner(null); setError(errorMessage(failure)); }
       } finally {

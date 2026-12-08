@@ -4,22 +4,18 @@ import { ArrowRight, Sparkles, Tag } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { ProductCard } from '../product/ProductCard';
 import { formatPrice } from '../../lib/utils';
+import { CatalogStatus, useProductPage } from '../../features/catalog/useCatalog';
 
 export const DealsSection: React.FC = () => {
-  const { products, homepageConfig } = useStore();
-  const dealIds = homepageConfig.dealProductIds || [];
-
-  const dealProducts = products.filter(product =>
-    (dealIds.includes(product.id) || product.isDeal) &&
-    product.originalPrice !== undefined && product.originalPrice > product.price &&
-    product.discountPercent !== undefined && product.discountPercent > 0
-  );
-  const sectionConfig = homepageConfig.sections.find(s => s.id === 'deals');
-  const limit = sectionConfig?.itemLimit || 4;
-  const displayProducts = dealProducts.slice(0, limit);
+  const { homepageConfig } = useStore();
+  const result = useProductPage(new URLSearchParams({ deal: 'true', sort: 'discount', limit: String(
+    homepageConfig.sections.find(section => section.id === 'deals')?.itemLimit || 4
+  ) }));
+  const displayProducts = result.data?.products ?? [];
   const featuredDeal = displayProducts[0];
   const remainingDeals = displayProducts.slice(1);
 
+  if (result.loading || result.error) return <section className="border-b border-border/80 bg-surface/55 py-7"><div className="shop-container"><h2 className="text-lg font-bold sm:text-xl">Hot Deals</h2><CatalogStatus {...result} /></div></section>;
   if (displayProducts.length === 0) return null;
 
   return (

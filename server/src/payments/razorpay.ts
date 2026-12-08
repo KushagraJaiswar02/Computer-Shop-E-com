@@ -126,6 +126,17 @@ export function createRazorpayService(env: Environment, db: Db,
     async fetchRefund(id:string) {
       return refundEntity.parse(await bounded(client.refunds.fetch(id)));
     },
+    async findRefundForPayment(id:string, receipt:string, amount:number) {
+      const payment = paymentId.parse(id);
+      const response = await bounded(client.payments.fetchMultipleRefund(payment,{count:100}));
+      const schema = refundEntity.extend({receipt:z.string().nullish()});
+      const {count,items} = z.object({count:z.int().min(0).max(100),items:z.array(schema).max(100)}).parse(response);
+      if (!count && !items.length) return null;
+      if (count!==1 || items.length!==1 || items[0].receipt!==receipt ||
+          items[0].payment_id!==payment || items[0].amount!==amount)
+        throw new Error('Provider refund history requires review');
+      return items[0];
+    },
     // The first argument must come from the stored server-side provider order binding.
     verifyCheckoutSignature(storedProviderOrderId: string, providerPaymentId: string, signature: string) {
       return orderId.safeParse(storedProviderOrderId).success && paymentId.safeParse(providerPaymentId).success &&

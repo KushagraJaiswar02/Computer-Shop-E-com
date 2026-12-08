@@ -1,6 +1,15 @@
 # Payment attempt hardening: staged design and blockers
 
-Status: design only. Do not consider payment retry or reservation-expiry races safe for production. Cart revisions and authorization webhooks are implemented separately.
+The current transition contract is in [Payment transitions](../AUDIT/PAYMENT_TRANSITIONS.md). The original design and Group 5B notes below describe the historical baseline.
+
+## Current implementation
+
+- MongoDB serializes the initial launch and grant against order cancellation and expiry. The existing order binding holds the server launch UUID and browser operation UUID. The provider order remains unique per shop order. The browser retains the operation UUID in session storage for exact retries.
+- Existing orders remain readable with the optional order revision field. Roll out the updated validator before accepting traffic. Run only one application version against a payment database during rollout because older versions can issue checkout details without the new guard. Inventory existing unscheduled and legacy bindings with staff before enabling the updated worker on shared data.
+- A launched order retains its original expiry time. Cancellation before issuance can release stock. After issuance, unpaid cancellation waits for the outcome or expiry. A capture after release creates a durable reconciliation exception for staff. Authorization and checkout dismissal do not confirm an order.
+- New provider bindings are polled with leases and a ten-check budget per creation or payment lookup stage. An unresolved, mismatched or errored result remains in the admin exceptions view. Signed webhook delivery can still resolve observations after the polling budget is exhausted. An absent provider order never triggers a replacement create.
+- Before sending a full refund without a stored provider refund ID, the worker queries the exact payment's refund history. One matching receipt and amount can recover a lost response. Unexpected or partial history is deferred for staff. The worker makes at most ten attempts while the provider refund ID is unknown. After exhausting the budget, the refund remains visible as unresolved. Known provider IDs continue to be polled. A provider read is a snapshot and cannot rule out simultaneous manual action. Coordinate manual dashboard changes with the worker.
+- Production bootstrap, operational alerting, legacy reconciliation, backups and restore drills still require separate work. Verify the provider contract in Razorpay Test Mode.
 
 ## Current behavior
 

@@ -4,7 +4,7 @@ import { Info } from 'lucide-react';
 
 export const PoliciesPage: React.FC = () => (
   <div className="min-h-screen bg-surface-soft/70 py-10 dark:bg-surface/50 sm:py-12">
-    <main className="shop-container content-prose space-y-6 ">
+    <article className="shop-container content-prose space-y-6 ">
       <div>
         <span className="text-xs font-sans font-bold uppercase tracking-wider text-accent dark:text-accent">Store information</span>
         <h1 className="mt-1 text-2xl font-bold text-main dark:text-main sm:text-3xl">Policies & warranty</h1>
@@ -12,7 +12,7 @@ export const PoliciesPage: React.FC = () => (
 
       <div className="flex items-start gap-3 rounded-xl border border-primary bg-accent/10 p-5 text-sm text-main dark:border-border dark:bg-surface dark:text-main">
         <Info className="mt-0.5 h-5 w-5 shrink-0 text-accent dark:text-accent" />
-        <p>Store-specific shipping, returns, warranty, privacy and business details have not been provided for this demo storefront. Please confirm those terms with the retailer before purchasing. Product warranty coverage can vary by product and manufacturer.</p>
+        <p>Retailer shipping, returns, warranty, privacy and business terms are not configured. This site is for test checkout. Approved terms and a customer support channel are required before accepting purchases.</p>
       </div>
 
       <section className="space-y-3 rounded-xl border border-border bg-surface p-5 text-sm dark:border-border dark:bg-surface">
@@ -26,6 +26,6 @@ export const PoliciesPage: React.FC = () => (
         </ul>
         <Link to="/contact" className="inline-flex min-h-10 items-center font-semibold text-accent underline-offset-4 hover:underline dark:text-accent">Contact information</Link>
       </section>
-    </main>
+    </article>
   </div>
 );

@@ -22,6 +22,7 @@ export async function storeBrowser(t, paymentConfig = {}, connect) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(12000);
+  page.setDefaultNavigationTimeout(45000);
   await ctx.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   const go = path => page.goto(origin + path, { waitUntil:'domcontentloaded' });
 

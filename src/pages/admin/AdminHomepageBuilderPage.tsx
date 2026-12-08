@@ -1,3 +1,4 @@
+import { DEFAULT_HOMEPAGE_CONFIG } from '../../data/mockData';
 import { AdminSectionSorter } from './AdminSectionSorter';
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -42,10 +43,13 @@ const emptyHeroSlide = (sortOrder: number): HeroSlide => ({
 });
 
 const heroModeLabels: Record<HeroMode, string> = {
+  home: 'Home', shop: 'Shop', gaming: 'Gaming',
   hot_deals: 'Hot Deals',
   brands: 'Brands',
   new_arrivals: 'New Arrivals',
 };
+
+const bannerArtwork = (slide: HeroSlide) => slide.useCustomImage ? slide.imageUrl : DEFAULT_HOMEPAGE_CONFIG.heroSlides.find(item => item.heroMode === slide.heroMode)?.imageUrl;
 
 const isValidHttpUrl = (value: string) => {
   try {
@@ -77,14 +81,14 @@ const compressHeroImage = async (file: File, maxWidth: number): Promise<string> 
 };
 
 export const AdminHomepageBuilderPage: React.FC = () => {
-  const { homepageConfig: savedConfig, updateHomepageConfig: persistConfig, products, categories } = useStore();
+  const { homepageConfig: savedConfig, updateHomepageConfig: persistConfig, publishBanners, products, categories } = useStore();
   const [homepageConfig, setHomepageConfig] = useState(savedConfig);
   useEffect(() => setHomepageConfig(savedConfig), [savedConfig]);
   const updateHomepageConfig = (values: Partial<typeof savedConfig>) => setHomepageConfig(current => ({ ...current, ...values }));
   const location = useLocation(), navigate = useNavigate(), [params] = useSearchParams(), toast = useAdminToast();
   const route = location.pathname.split('/')[2];
   const activeTab = route === 'banners' ? 'banner' : route === 'announcement' ? 'announcement' : ['featured', 'deals'].includes(route) ? 'collections' : params.get('tab') || 'sections';
-  const setActiveTab = (tab: string) => { if ((dirty || editingDirty) && !window.confirm('Leave without saving your storefront changes?')) return; navigate(tab === 'sections' ? '/admin/homepage-builder' : tab === 'banner' ? '/admin/banners' : tab === 'announcement' ? '/admin/announcement' : '/admin/featured'); };
+  const setActiveTab = (tab: string) => { if ((dirty || editingDirty) && !window.confirm('Leave without saving your local preview changes?')) return; navigate(tab === 'sections' ? '/admin/homepage-builder' : tab === 'banner' ? '/admin/banners' : tab === 'announcement' ? '/admin/announcement' : '/admin/featured'); };
   const pageTitle = activeTab === 'banner' ? 'Banners' : activeTab === 'announcement' ? 'Announcement bar' : activeTab === 'collections' ? route === 'deals' ? 'Deals' : 'Featured products' : 'Homepage';
   const dirty = JSON.stringify(homepageConfig) !== JSON.stringify(savedConfig);
 
@@ -95,11 +99,16 @@ export const AdminHomepageBuilderPage: React.FC = () => {
   const [saveError, setSaveError] = useState('');
   const editingDirty = !!editingSlide && JSON.stringify(homepageConfig.heroSlides.find(slide => slide.id === editingSlide.id)) !== JSON.stringify(editingSlide);
   useUnsavedChanges(dirty || editingDirty);
-  const saveConfig = () => {
+  const saveConfig = async () => {
     if (editingSlide) { handleSaveSlide(); return; }
+    if (activeTab === 'banner') {
+      try { await publishBanners({heroSlides: homepageConfig.heroSlides, heroIntervalMs: homepageConfig.heroIntervalMs}); setSaveError(''); toast('Banners published.'); }
+      catch (error) { setSaveError(error instanceof Error ? error.message : 'Could not publish banners.'); }
+      return;
+    }
     const url = homepageConfig.announcement.linkUrl || '';
     if (url && !/^\/(?!\/)/.test(url) && !isValidHttpUrl(url)) { setSaveError('Use a shop path such as /shop or an http(s) URL for the announcement link.'); return; }
-    try { persistConfig(homepageConfig); setSaveError(''); toast('Storefront changes saved.'); } catch (failure) { setSaveError(failure instanceof Error ? failure.message : 'Could not save changes.'); }
+    try { persistConfig(homepageConfig); setSaveError(''); toast('Preview settings saved in this browser.'); } catch (failure) { setSaveError(failure instanceof Error ? failure.message : 'Could not save changes.'); }
   };
 
 
@@ -135,7 +144,7 @@ export const AdminHomepageBuilderPage: React.FC = () => {
     toast('Banner removed from this draft.', () => updateHomepageConfig({ heroSlides: orderedSlides }));
   };
 
-  const handleSaveSlide = () => {
+  const handleSaveSlide = async () => {
     if (!editingSlide) return;
     const errors: Record<string, string> = {};
     if (editingSlide.useCustomCopy && !editingSlide.title.trim()) errors.title = 'Enter a campaign headline.';
@@ -150,7 +159,7 @@ export const AdminHomepageBuilderPage: React.FC = () => {
       try { new URL(destination); } catch { errors.ctaUrl = 'Enter a valid http(s) URL.'; }
     }
     if (editingSlide.useCustomImage && !editingSlide.imageUrl.trim()) errors.imageUrl = 'Add a desktop campaign image URL or upload.';
-    else if (editingSlide.useCustomImage && !editingSlide.imageUrl.startsWith('data:image/') && !isValidHttpUrl(editingSlide.imageUrl)) errors.imageUrl = 'Enter a valid http(s) image URL.';
+    else if (editingSlide.useCustomImage && !editingSlide.imageUrl.startsWith('data:image/') && !(editingSlide.imageUrl.startsWith('/brand/') || isValidHttpUrl(editingSlide.imageUrl))) errors.imageUrl = 'Enter a valid http(s) image URL.';
     if (editingSlide.useCustomImage && editingSlide.mobileImageUrl && !editingSlide.mobileImageUrl.startsWith('data:image/') && !isValidHttpUrl(editingSlide.mobileImageUrl)) errors.mobileImageUrl = 'Enter a valid http(s) image URL.';
     setSlideErrors(errors);
     if (Object.keys(errors).length) return;
@@ -159,12 +168,12 @@ export const AdminHomepageBuilderPage: React.FC = () => {
       ? orderedSlides.map(slide => slide.id === editingSlide.id ? { ...editingSlide, ctaUrl: destination } : slide)
       : [...orderedSlides, { ...editingSlide, sortOrder: orderedSlides.length, ctaUrl: destination }];
     if (new Blob([JSON.stringify({ ...homepageConfig, heroSlides: updated })]).size > 4_000_000) {
-      setImageError('These images exceed the browser storage limit for this prototype. Use smaller images or image URLs.');
+      setImageError('The banner collection exceeds 4 MB. Use smaller images or image URLs.');
       return;
     }
     try {
-      persistConfig({ ...homepageConfig, heroSlides: updated.map((slide, sortOrder) => ({ ...slide, ctaUrl: slide.ctaUrl || '/shop', sortOrder })) });
-      toast('Banner saved to your storefront.');
+      await publishBanners({ heroIntervalMs: homepageConfig.heroIntervalMs, heroSlides: updated.map((slide, sortOrder) => ({ ...slide, ctaUrl: slide.ctaUrl || '/shop', sortOrder })) });
+      toast('Banner published to the storefront.');
     } catch (failure) { setImageError(failure instanceof Error ? failure.message : 'Could not save the banner.'); return; }
 
     setEditingSlide(null);
@@ -226,7 +235,7 @@ export const AdminHomepageBuilderPage: React.FC = () => {
 
   return (
     <div className="au-builder space-y-6 max-w-6xl">
-      <PageHeading title={pageTitle} description={activeTab === 'sections' ? 'Choose the order of the sections on your homepage and show or hide them.' : activeTab === 'banner' ? 'Create the large promotional banners shoppers see first.' : activeTab === 'announcement' ? 'Write the short message shown above your shop header.' : 'Choose the products you want shoppers to notice.'} action={<Link to="/" target="_blank" className="au-button">Preview store ↗</Link>} />
+      <PageHeading title={pageTitle} description={activeTab === 'sections' ? 'Arrange sections in this browser preview.' : activeTab === 'banner' ? 'Edit and publish the storefront carousel.' : activeTab === 'announcement' ? 'Write an announcement for this browser preview.' : 'Choose products for this browser preview.'} action={<Link to="/" target="_blank" className="au-button">Open storefront ↗</Link>} />
       {/* Tabs */}
       <div className="au-builder-tabs flex border-b border-border gap-1 text-xs font-bold">
         <button
@@ -278,7 +287,7 @@ export const AdminHomepageBuilderPage: React.FC = () => {
       {activeTab === 'sections' && (
         <div className="bg-surface rounded-2xl border border-border p-6 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-border text-xs text-muted">
-            <span>Arrange the order in which blocks appear on the visitor storefront.</span>
+            <span>Arrange the order of blocks in this local preview.</span>
             <span className="font-sans text-success-ink">Save changes when you’re ready</span>
           </div>
 
@@ -292,7 +301,7 @@ export const AdminHomepageBuilderPage: React.FC = () => {
           <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-base font-bold text-main">Homepage banners</h2>
-              <p className="mt-1 text-xs text-muted">Add, preview, order and publish campaign slides for the storefront.</p>
+              <p className="mt-1 text-xs text-muted">Choose a section to change its artwork, text or destination.</p>
             </div>
             <button type="button" onClick={() => { setEditingSlide(emptyHeroSlide(orderedSlides.length)); setSlideErrors({}); setImageError(''); }} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
               <Plus className="h-4 w-4" /> Add banner
@@ -309,14 +318,14 @@ export const AdminHomepageBuilderPage: React.FC = () => {
             <div className="rounded-xl border border-dashed border-border px-5 py-10 text-center">
               <ImageIcon className="mx-auto h-8 w-8 text-muted" />
               <p className="mt-3 font-semibold text-main">No promotional slides yet</p>
-              <p className="mt-1 text-sm text-muted">The storefront will show its branded fallback until you add an active slide.</p>
+              <p className="mt-1 text-sm text-muted">The preview has no active slide.</p>
             </div>
           ) : (
             <div className="space-y-2">
               {orderedSlides.map((slide, index) => (
                 <div key={slide.id} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3 sm:flex-row sm:items-center">
                   <div className="h-16 w-full overflow-hidden rounded-lg bg-surface-elevated sm:h-14 sm:w-24 sm:shrink-0">
-                    {slide.imageUrl && <img src={slide.imageUrl} alt="" className="h-full w-full object-cover" />}
+                    {bannerArtwork(slide) && <img src={bannerArtwork(slide)} alt="" className="h-full w-full object-cover" />}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -349,11 +358,9 @@ export const AdminHomepageBuilderPage: React.FC = () => {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="text-xs text-muted sm:col-span-2">Banner content source
                     <select value={editingSlide.heroMode || 'hot_deals'} onChange={event => setEditingSlide({ ...editingSlide, heroMode: event.target.value as HeroMode })} className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-main focus:border-primary focus:outline-none">
-                      <option value="hot_deals">Hot Deals</option>
-                      <option value="brands">Brands</option>
-                      <option value="new_arrivals">New Arrivals</option>
+                      {Object.entries(heroModeLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
-                    <span className="mt-1 block text-[10px] text-muted">Show this banner when shoppers choose this option on the homepage.</span>
+                    <span className="mt-1 block text-[10px] text-muted">Select the section this banner represents.</span>
                   </label>
                   <label className="flex items-start gap-2 text-xs text-muted sm:col-span-2">
                     <input type="checkbox" checked={Boolean(editingSlide.useCustomCopy)} onChange={event => setEditingSlide({ ...editingSlide, useCustomCopy: event.target.checked })} className="mt-0.5 accent-primary" />
@@ -400,13 +407,13 @@ export const AdminHomepageBuilderPage: React.FC = () => {
                       <input id="hero-desktop-file" type="file" accept="image/*" onChange={event => handleSlideImageUpload(event.target.files?.[0], 'imageUrl')} className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-muted file:mr-3 file:rounded file:border-0 file:bg-surface-soft file:px-2 file:py-1 file:text-muted" />
                       <span className="self-center text-[10px] text-muted">or use an image URL</span>
                     </div>
-                    <input aria-label="Desktop image URL" value={editingSlide.imageUrl.startsWith('data:image/') ? '[Uploaded image stored in this browser]' : editingSlide.imageUrl} readOnly={editingSlide.imageUrl.startsWith('data:image/')} onChange={event => setEditingSlide({ ...editingSlide, imageUrl: event.target.value })} placeholder="https://…" className="mt-2 w-full rounded-lg border border-border bg-surface px-3 py-2 font-sans text-xs text-main focus:border-primary focus:outline-none" />
+                    <input aria-label="Desktop image URL" value={editingSlide.imageUrl.startsWith('data:image/') ? '' : editingSlide.imageUrl} onChange={event => setEditingSlide({ ...editingSlide, imageUrl: event.target.value, useCustomImage:true })} placeholder="https://…" className="mt-2 w-full rounded-lg border border-border bg-surface px-3 py-2 font-sans text-xs text-main focus:border-primary focus:outline-none" />
                     {slideErrors.imageUrl && <span className="mt-1 block text-danger-ink">{slideErrors.imageUrl}</span>}
                   </div>
                   <div className="text-xs text-muted sm:col-span-2">
                     <label htmlFor="hero-mobile-file" className="block">Mobile image (optional)</label>
                     <input id="hero-mobile-file" type="file" accept="image/*" onChange={event => handleSlideImageUpload(event.target.files?.[0], 'mobileImageUrl')} className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-muted file:mr-3 file:rounded file:border-0 file:bg-surface-soft file:px-2 file:py-1 file:text-muted" />
-                    <input aria-label="Mobile image URL" value={editingSlide.mobileImageUrl?.startsWith('data:image/') ? '[Uploaded image stored in this browser]' : editingSlide.mobileImageUrl || ''} readOnly={Boolean(editingSlide.mobileImageUrl?.startsWith('data:image/'))} onChange={event => setEditingSlide({ ...editingSlide, mobileImageUrl: event.target.value })} placeholder="Optional https://…" className="mt-2 w-full rounded-lg border border-border bg-surface px-3 py-2 font-sans text-xs text-main focus:border-primary focus:outline-none" />
+                    <input aria-label="Mobile image URL" value={editingSlide.mobileImageUrl?.startsWith('data:image/') ? '' : editingSlide.mobileImageUrl || ''} onChange={event => setEditingSlide({ ...editingSlide, mobileImageUrl: event.target.value })} placeholder="Optional https://…" className="mt-2 w-full rounded-lg border border-border bg-surface px-3 py-2 font-sans text-xs text-main focus:border-primary focus:outline-none" />
                     {slideErrors.mobileImageUrl && <span className="mt-1 block text-danger-ink">{slideErrors.mobileImageUrl}</span>}
                   </div>
                   <label className="text-xs text-muted">Image focal position
@@ -425,9 +432,9 @@ export const AdminHomepageBuilderPage: React.FC = () => {
                 </div>
               </div>
               <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted">Live preview</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted">Local preview</p>
                 <div className="au-banner-preview relative flex aspect-[16/7] min-h-52 items-center overflow-hidden rounded-xl bg-surface-elevated">
-                  {editingSlide.imageUrl && <img src={editingSlide.imageUrl} alt={editingSlide.imageAlt || editingSlide.title} style={{ objectPosition: editingSlide.imagePosition }} className="absolute inset-0 h-full w-full object-cover" />}
+                  {bannerArtwork(editingSlide) && <img src={bannerArtwork(editingSlide)} alt={editingSlide.imageAlt || editingSlide.title} style={{ objectPosition: editingSlide.imagePosition }} className="absolute inset-0 h-full w-full object-cover" />}
                   <div className={`absolute inset-0 ${editingSlide.textPosition === 'right' ? 'bg-gradient-to-l' : 'bg-gradient-to-r'} from-surface via-surface/90 to-surface/10`} />
                   <div className={`relative z-10 max-w-[58%] p-5 ${editingSlide.textPosition === 'right' ? 'ml-auto text-right' : ''}`}>
                     {editingSlide.eyebrow && <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-accent">{editingSlide.eyebrow}</p>}
@@ -446,16 +453,16 @@ export const AdminHomepageBuilderPage: React.FC = () => {
         </div>
       )}
 
-      {activeTab === 'announcement' && <div className="au-grid-2"><div><FormSection title="Announcement message" help="This short strip appears above the header on every shop page."><label className="au-actions text-sm"><input type="checkbox" checked={homepageConfig.announcement.enabled} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, enabled: e.target.checked } })} /> Show announcement bar</label><Field label="Small badge" help="For example: SALE or STORE NEWS."><input maxLength={40} value={homepageConfig.announcement.highlightText || ''} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, highlightText: e.target.value } })} /></Field><Field label="Message"><textarea rows={3} maxLength={300} value={homepageConfig.announcement.text} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, text: e.target.value } })} /></Field></FormSection><FormSection title="Optional link" help="Give shoppers a way to learn more about this message."><Field label="Link text"><input maxLength={60} value={homepageConfig.announcement.linkText || ''} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, linkText: e.target.value } })} /></Field><Field label="Link address" help="Use /shop or a full https:// address." error={saveError}><input value={homepageConfig.announcement.linkUrl || ''} onChange={e => { setSaveError(''); updateHomepageConfig({ announcement: { ...homepageConfig.announcement, linkUrl: e.target.value } }); }} /></Field></FormSection></div><aside><h2 className="mb-3">Live preview</h2><div className="au-preview"><div className="rounded-lg bg-primary text-on-primary p-4 text-sm"><strong>{homepageConfig.announcement.highlightText}</strong> {homepageConfig.announcement.text || 'Your announcement message'} {homepageConfig.announcement.linkText && <span className="underline ml-2">{homepageConfig.announcement.linkText} →</span>}</div><p className="au-muted text-xs mt-3">{homepageConfig.announcement.enabled ? 'This announcement will be visible after you save.' : 'The announcement is hidden. Turn it on to show shoppers.'}</p></div></aside></div>}
+      {activeTab === 'announcement' && <div className="au-grid-2"><div><FormSection title="Announcement message" help="This strip is for the local preview."><label className="au-actions text-sm"><input type="checkbox" checked={homepageConfig.announcement.enabled} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, enabled: e.target.checked } })} /> Show announcement bar</label><Field label="Small badge" help="For example: SALE or STORE NEWS."><input maxLength={40} value={homepageConfig.announcement.highlightText || ''} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, highlightText: e.target.value } })} /></Field><Field label="Message"><textarea rows={3} maxLength={300} value={homepageConfig.announcement.text} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, text: e.target.value } })} /></Field></FormSection><FormSection title="Optional link" help="Add an optional destination to the local preview."><Field label="Link text"><input maxLength={60} value={homepageConfig.announcement.linkText || ''} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, linkText: e.target.value } })} /></Field><Field label="Link address" help="Use /shop or a full https:// address." error={saveError}><input value={homepageConfig.announcement.linkUrl || ''} onChange={e => { setSaveError(''); updateHomepageConfig({ announcement: { ...homepageConfig.announcement, linkUrl: e.target.value } }); }} /></Field></FormSection></div><aside><h2 className="mb-3">Local preview</h2><div className="au-preview"><div className="rounded-lg bg-primary text-on-primary p-4 text-sm"><strong>{homepageConfig.announcement.highlightText}</strong> {homepageConfig.announcement.text || 'Your announcement message'} {homepageConfig.announcement.linkText && <span className="underline ml-2">{homepageConfig.announcement.linkText} →</span>}</div><p className="au-muted text-xs mt-3">{homepageConfig.announcement.enabled ? 'This announcement is enabled in the local preview.' : 'The announcement is disabled in the local preview.'}</p></div></aside></div>}
 
-      {activeTab === 'collections' && <AdminList hideHeading title={route === 'deals' ? 'Deal products' : 'Featured products'} description="Select products below, then save your changes. Selecting a deal does not change its price." rows={products} searchText={p => `${p.name} ${p.sku} ${p.brandName}`} columns={[
+      {activeTab === 'collections' && <AdminList hideHeading title={route === 'deals' ? 'Deal products' : 'Featured products'} description="Select products for the local preview. Store prices stay the same." rows={products} searchText={p => `${p.name} ${p.sku} ${p.brandName}`} columns={[
         { key: 'name', label: 'Product', sortValue: p => p.name, render: p => <div className="au-product">{p.images[0] && <img src={p.images[0]} alt="" />}<div><strong>{p.name}</strong><small>{p.sku} · {p.brandName}</small></div></div> },
         { key: 'price', label: 'Price', sortValue: p => p.price, render: p => formatPrice(p.price) },
         { key: 'featured', label: 'Featured', render: p => <AdminButton aria-pressed={homepageConfig.featuredProductIds.includes(p.id)} variant={homepageConfig.featuredProductIds.includes(p.id) ? 'primary' : 'quiet'} onClick={() => handleToggleFeaturedProduct(p.id)}>{homepageConfig.featuredProductIds.includes(p.id) ? '✓ Featured' : 'Add to featured'}</AdminButton> },
         { key: 'deal', label: 'Deal', render: p => <AdminButton aria-pressed={homepageConfig.dealProductIds.includes(p.id)} variant={homepageConfig.dealProductIds.includes(p.id) ? 'primary' : 'quiet'} onClick={() => handleToggleDealProduct(p.id)}>{homepageConfig.dealProductIds.includes(p.id) ? '✓ In deals' : 'Add to deals'}</AdminButton> },
       ]} />}
       {saveError && activeTab !== 'announcement' && <p role="alert" className="au-error">{saveError}</p>}
-      <SaveBar dirty={dirty || editingDirty} onSave={saveConfig} onDiscard={() => { setHomepageConfig(savedConfig); setEditingSlide(null); setSlideErrors({}); setImageError(''); setSaveError(''); }} label={editingSlide ? 'Save banner and changes' : 'Save changes'} />
+      <SaveBar dirty={dirty || editingDirty} onSave={saveConfig} onDiscard={() => { setHomepageConfig(savedConfig); setEditingSlide(null); setSlideErrors({}); setImageError(''); setSaveError(''); }} label={activeTab === 'banner' ? 'Publish banners' : 'Save local preview'} />
     </div>
   );
 };

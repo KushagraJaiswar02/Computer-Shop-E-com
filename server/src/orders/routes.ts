@@ -26,11 +26,12 @@ export function checkoutRouter(orders: Orders, authenticate: RequestHandler, lim
   api.use(authenticate,guard);
   api.get('/preview', async (req,res) => { emptyBody.parse(req.query); res.json({...await orders.preview(req.user!.id),paymentEnabled:!!payments}); });
   api.post('/', limit, async (req,res) => {
-    const { order,created } = await orders.checkout(req.user!.id,checkoutInput.parse(req.body),req.user!.role);
+    const input = checkoutInput.parse(req.body);
+    const { order,created } = await orders.checkout(req.user!.id,input,req.user!.role);
     let payment;
     if (payments && order.status==='awaiting_payment') {
       // Checkout has committed. Return its identity even when the provider needs a retry.
-      try { payment=await payments.start(order.id,req.user!.id); } catch { payment=null; }
+      try { payment=await payments.start(order.id,req.user!.id,input.checkoutRequestId); } catch { payment=null; }
     }
     res.status(created ? 201 : 200).json({ order,payment });
   });
@@ -62,8 +63,8 @@ export function orderRouter(orders: Orders, authenticate: RequestHandler, admin:
   });
   if (!admin && payments) {
     api.post('/:id/payment',limit,async(req,res)=>{
-      emptyBody.parse(req.body);
-      res.json(await payments.start(z.uuid().parse(req.params.id),req.user!.id));
+      const {operationId}=z.strictObject({operationId:z.uuid()}).parse(req.body);
+      res.json(await payments.start(z.uuid().parse(req.params.id),req.user!.id,operationId));
     });
     api.post('/:id/payment/verify',limit,async(req,res)=>{
       const input=z.strictObject({razorpay_order_id:z.string().max(100),razorpay_payment_id:z.string().max(100),

@@ -22,6 +22,7 @@ export type Order = Omit<Checkout,'quoteFingerprint'> & {
   items: Line[]; currency: 'INR'; subtotalMinor: number; totalMinor: number; createdAt: Date; updatedAt: Date;
   confirmedAt?: Date; processingAt?: Date; cancelledAt?: Date; shippedAt?: Date; deliveredAt?: Date; cashCollectedAt?: Date;
   paymentReference?: string; returnedAt?: Date; returnReason?: 'refused_delivery' | 'customer_return';
+  paymentLaunchRevision?: number;
 };
 export async function prepareOrders(db: Db) {
   const money = { bsonType:'number', minimum:0, maximum:Number.MAX_SAFE_INTEGER, multipleOf:1 };
@@ -44,7 +45,8 @@ export async function prepareOrders(db: Db) {
   };
   const validator = { $jsonSchema:{ bsonType:'object', required:Object.keys(properties), additionalProperties:false,
     properties:{ ...properties, confirmedAt:date, processingAt:date, cancelledAt:date, shippedAt:date, deliveredAt:date,
-      cashCollectedAt:date, paymentReference:string, returnedAt:date, returnReason:{ enum:['refused_delivery','customer_return'] } } } };
+      cashCollectedAt:date, paymentReference:string, paymentLaunchRevision:{bsonType:'number',minimum:1,multipleOf:1},
+      returnedAt:date, returnReason:{ enum:['refused_delivery','customer_return'] } } } };
   try { await db.createCollection('orders',{ validator }); }
   catch(error) {
     if (!(error instanceof MongoServerError && error.code === 48)) throw error;

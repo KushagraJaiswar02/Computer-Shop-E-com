@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api } from '../../services/api';
+import { api, ApiError } from '../../services/api';
 import { useLoad } from '../../features/checkout/Orders';
 import { AdminButton, AdminModal, Badge, Field, PageHeading } from './AdminUi';
 
@@ -22,15 +22,84 @@ const money = (value:string) => {
 };
 const message = (e:unknown) => e instanceof Error ? e.message : 'The request failed.';
 const endpoint = (slug:string) => `/api/admin/products/${encodeURIComponent(slug)}` as const;
+const publicationState = (product:Product) => product.archived ? 'Archived' : product.published ? 'Published' : 'Draft';
+type Setup = {
+  payload:Record<string,unknown> & {slug:string};
+  stock:{adjustmentId:string;delta:number;reason:'delivery'}|null;
+  publish:boolean;
+  created:boolean;
+};
 
-function Editor({product,categories,onClose,onSaved}:{product:Product|null;categories:Category[];onClose:()=>void;onSaved:(message:string)=>void}) {
+function Editor({product,categories,onClose,onSaved,onChanged}:{product:Product|null;categories:Category[];onClose:()=>void;onSaved:(message:string)=>void;onChanged:()=>void}) {
   const initial = useMemo(()=>product ? toForm(product) : blank,[product]);
   const [form,setForm] = useState(initial), [error,setError] = useState(''), [busy,setBusy] = useState(false);
   const [initialStock,setInitialStock] = useState('0'), [publishNow,setPublishNow] = useState(false);
+  const [setup,setSetup] = useState<Setup>();
+  const [snapshot,setSnapshot] = useState<Product>();
   const lock = useRef(false);
   const set = (key:keyof Form,value:string) => setForm(current=>({...current,[key]:value}));
   const dirty = JSON.stringify(form)!==JSON.stringify(initial);
-  function close() { if (!busy && (!dirty || window.confirm('Discard your unsaved changes?'))) onClose(); }
+  function close() {
+    if (busy) return;
+    if (setup && !window.confirm('Leave product setup? Check this product and its stock history before making any further adjustments.')) return;
+    if (!setup && dirty && !window.confirm('Discard your unsaved changes?')) return;
+    onClose();
+  }
+  async function completeSetup(start:Setup, first=false) {
+    let current=start;
+    const path=endpoint(current.payload.slug);
+    let step='checking the product';
+    try {
+      let saved:Product|undefined;
+      if (!first) {
+        try { saved=(await api<{product:Product}>(path,'GET',undefined,AbortSignal.timeout(20000))).product; }
+        catch (e) { if (current.created || !(e instanceof ApiError) || e.status!==404) throw e; }
+      }
+      if (!saved) {
+        step='creating the draft';
+        await api('/api/admin/products','POST',current.payload,AbortSignal.timeout(20000));
+        current={...current,created:true};
+        setSetup(current);onChanged();
+        step='checking the created draft';
+        saved=(await api<{product:Product}>(path,'GET',undefined,AbortSignal.timeout(20000))).product;
+      } else if (!current.created) {
+        current={...current,created:true};
+        setSetup(current);onChanged();
+      }
+      setSnapshot(saved);
+      if (saved.archived) {
+        setError('This product is archived. Restore it from Archive before continuing setup.');
+        return;
+      }
+      if (current.stock) {
+        step='initializing stock';
+        await api(`${path}/stock`,'POST',current.stock,AbortSignal.timeout(20000));
+        current={...current,stock:null};
+        setSetup(current);onChanged();
+        step='checking stock after the adjustment';
+        saved=(await api<{product:Product}>(path,'GET',undefined,AbortSignal.timeout(20000))).product;
+        setSnapshot(saved);
+      }
+      if (current.publish && !saved.published) {
+        step='publishing the product';
+        await api(`${path}/publication`,'PATCH',{published:true},AbortSignal.timeout(20000));
+      }
+      onSaved((current.publish || saved.published) ? 'Product created and published.' : 'Product created as a draft.');
+    } catch(e) {
+      setError(`Setup stopped while ${step}. ${message(e)}`);
+      try {
+        const {product}=await api<{product:Product}>(path,'GET',undefined,AbortSignal.timeout(20000));
+        setSnapshot(product);
+        if (!current.created) setSetup({...current,created:true});
+        onChanged();
+      } catch (lookupError) {
+        setSnapshot(undefined);
+        if (!current.created && step==='creating the draft' && e instanceof ApiError && [400,409].includes(e.status) &&
+            lookupError instanceof ApiError && lookupError.status===404) setSetup(undefined);
+        else setError(previous=>`${previous} The current product state could not be loaded. ${message(lookupError)}`);
+      }
+    }
+  }
   async function save(event:React.FormEvent) {
     event.preventDefault(); if(lock.current)return; lock.current=true; setBusy(true); setError('');
     try {
@@ -53,18 +122,32 @@ function Editor({product,categories,onClose,onSaved}:{product:Product|null;categ
         onSaved('Product updated.');
       } else {
         if (!/^\d+$/.test(initialStock) || Number(initialStock)>1000000) throw new Error('Initial stock must be a whole number from 0 to 1,000,000.');
-        const slug=form.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,70)+'-'+crypto.randomUUID().slice(0,8);
-        await api('/api/admin/products','POST',{slug,...values});
-        try {
-          if(Number(initialStock)>0) await api(`${endpoint(slug)}/stock`,'POST',{adjustmentId:crypto.randomUUID(),delta:Number(initialStock),reason:'delivery'});
-          if(publishNow) await api(`${endpoint(slug)}/publication`,'PATCH',{published:true});
-          onSaved(publishNow ? 'Product created and published.' : 'Product created as a draft.');
-        } catch (e) {
-          onSaved(`Product was created. A later setup step failed: ${message(e)} Refresh the product before retrying.`);
-        }
+        const base=form.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,70).replace(/^-|-$/g,'') || 'product';
+        const slug=base+'-'+crypto.randomUUID().slice(0,8);
+        const planned:Setup={payload:{slug,...values},created:false,publish:publishNow,
+          stock:Number(initialStock)>0 ? {adjustmentId:crypto.randomUUID(),delta:Number(initialStock),reason:'delivery'} : null};
+        setSetup(planned);
+        await completeSetup(planned,true);
       }
     } catch(e) { setError(message(e)); } finally { lock.current=false; setBusy(false); }
   }
+  async function resume() {
+    if (!setup || lock.current) return;
+    lock.current=true;setBusy(true);setError('');
+    try { await completeSetup(setup); } finally { lock.current=false;setBusy(false); }
+  }
+  if (setup) return <AdminModal title="Product setup" onClose={close}>
+    <p role="status">{setup.created ? 'Product created.' : 'Checking product creation.'} Product ID: {setup.payload.slug}</p>
+    {snapshot && <p>{publicationState(snapshot)} · {snapshot.stock} available · {snapshot.reserved} reserved</p>}
+    {setup.stock && <p>Initial stock is unconfirmed. Continuing uses the same adjustment ID, even if the previous request reached the server.</p>}
+    {Number(initialStock)>0 && !setup.stock && <p>Initial stock adjustment recorded.</p>}
+    {setup.publish && !snapshot?.published && <p>Publication is unconfirmed.</p>}
+    {error && <p role="alert" className="au-error">{error}</p>}
+    <div className="au-actions">
+      <AdminButton variant="primary" disabled={busy || snapshot?.archived} onClick={()=>void resume()}>{busy ? 'Setting up…' : 'Continue setup'}</AdminButton>
+      <AdminButton disabled={busy} onClick={close}>Close setup</AdminButton>
+    </div>
+  </AdminModal>;
   const category=categories.find(c=>c.id===form.categoryId);
   return <AdminModal title={product ? 'Edit product' : 'Add product'} onClose={close} wide><form onSubmit={save} className="au-stack">
     <div className="au-grid-2"><Field label="Product name"><input required maxLength={180} value={form.name} onChange={e=>set('name',e.target.value)}/></Field>
@@ -127,6 +210,6 @@ export function AdminProductsPage() {
       <td data-label="Created">{new Date(p.createdAt).toLocaleDateString()}</td><td data-label="Actions"><div className="au-actions">{!p.archived && <><AdminButton disabled={busy} onClick={()=>void edit(p)}>Edit</AdminButton><AdminButton disabled={busy} onClick={()=>void action(p)}>{p.published ? 'Unpublish' : 'Publish'}</AdminButton><AdminButton disabled={busy} onClick={()=>void action(p,true)}>Archive</AdminButton></>}</div></td>
     </tr>)}</tbody></table></div>}
     {data && <div className="au-pagination"><span>{data.total} products · Page {page}</span><div><AdminButton disabled={page===1} onClick={()=>setPage(page-1)}>Previous</AdminButton><AdminButton disabled={page*20>=data.total} onClick={()=>setPage(page+1)}>Next</AdminButton></div></div>}
-    {editor!==undefined && <Editor product={editor} categories={categories} onClose={()=>setEditor(undefined)} onSaved={text=>{setEditor(undefined);setNotice(text);reload();}}/>}
+    {editor!==undefined && <Editor product={editor} categories={categories} onClose={()=>setEditor(undefined)} onChanged={reload} onSaved={text=>{setEditor(undefined);setNotice(text);reload();}}/>}
   </div>;
 }

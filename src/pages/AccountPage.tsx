@@ -9,7 +9,8 @@ import '../features/account/account.css';
 export const AccountPage: React.FC = () => {
   const auth = useAuth(), navigate = useNavigate(), labels = accountLabels();
   const [error, setError] = useState('');
-  const links = [{ to: '/account', label: 'Dashboard', end: true }, { to: '/account/orders', label: labels.plural }, { to: '/account/requests', label: 'My requests' }, { to: '/account/details', label: 'Account details' }];
+  const links = [{ to: '/account', label: 'Dashboard', end: true }, { to: '/account/orders', label: labels.plural }, { to: '/account/requests', label: 'My requests' }, { to: '/account/details', label: 'Account details' },
+    ...(accountConfig.SHOW_ADDRESSES ? [{to:'/account/addresses',label:'Addresses'}] : [])];
   const logout = async () => { setError(''); try { await auth.logout(); navigate('/login', { replace: true }); } catch (failure) { setError(errorMessage(failure)); } };
   return <div className="account-ui min-h-[60vh] bg-background py-6 dark:bg-background sm:py-8"><div className="shop-container ">
     <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-2 text-xs text-muted dark:text-muted"><Link to="/">Home</Link><span aria-hidden="true">/</span><span>Account</span></nav>

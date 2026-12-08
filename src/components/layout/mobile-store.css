@@ -53,9 +53,14 @@
   .m-sticky-action .m-button { flex:1; }
   .m-product-page { padding:0 16px 110px; }
   .m-bottom-sheet { position:fixed; z-index:100; inset:0; display:flex; align-items:flex-end; background:rgb(var(--color-overlay) / .48); }
-  .m-sheet-panel { width:100%; max-height:88dvh; overflow:auto; padding:12px 18px calc(18px + env(safe-area-inset-bottom)); border-radius:24px 24px 0 0; background:rgb(var(--color-surface)); color:rgb(var(--color-text)); }
+  .m-sheet-panel { width:100%; max-height:88dvh; display:flex; flex-direction:column; overflow:hidden; padding:12px 18px 0; border-radius:24px 24px 0 0; background:rgb(var(--color-surface)); color:rgb(var(--color-text)); }
+  .m-sheet-content { min-height:0; overflow:auto; overscroll-behavior:contain; padding:4px 2px max(16px,env(safe-area-inset-bottom)); }
+  .m-sheet-panel > .m-section-head, .m-sheet-handle { flex-shrink:0; }
   .m-sheet-handle { width:38px; height:4px; margin:0 auto 14px; border-radius:9px; background:rgb(var(--color-border)); }
-  .m-sheet-footer { position:sticky; bottom:-18px; margin:18px -18px calc(-18px - env(safe-area-inset-bottom)); padding:12px 18px calc(12px + env(safe-area-inset-bottom)); background:rgb(var(--color-surface-elevated)); border-top:1px solid rgb(var(--color-border)); }
+  .m-sheet-footer { flex-shrink:0; margin:0 -18px; padding:12px 18px calc(12px + env(safe-area-inset-bottom)); background:rgb(var(--color-surface-elevated)); border-top:1px solid rgb(var(--color-border)); }
+  .m-sheet-panel :focus-visible { outline:2px solid rgb(var(--color-focus-ring)); outline-offset:2px; }
+  .m-auth .account-input,.m-account-subpage .account-input { font-size:16px; min-height:44px; }
+  .m-auth button[type=submit] { min-height:44px; }
   .m-input { width:100%; min-height:48px; border:1px solid rgb(var(--color-border)); border-radius:14px; padding:0 14px; background:rgb(var(--color-surface)); color:rgb(var(--color-text)); font:400 16px var(--font-body); }
   .m-skeleton { height:180px; border-radius:20px; background:linear-gradient(90deg,rgb(var(--color-surface-soft)),rgb(var(--color-border)),rgb(var(--color-surface-soft))); background-size:200% 100%; animation:m-shimmer 1.4s linear infinite; }
   @keyframes m-shimmer { to { background-position:-200% 0; } }

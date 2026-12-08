@@ -26,17 +26,17 @@ export const FeaturedSection: React.FC = () => {
         <div className="mb-4 flex items-center justify-between gap-4 sm:mb-5">
           <div>
             <h2 className="text-lg font-bold text-main dark:text-main sm:text-xl">
-              Featured Hardware
+              Discover hardware
             </h2>
             <p className="text-xs text-muted dark:text-muted mt-0.5">
-              Products selected as featured in this demo catalog
+              Featured products from the current catalogue
             </p>
           </div>
           <Link
-            to="/shop?featured=true"
+            to="/shop?sort=featured"
             className="text-xs font-semibold text-accent dark:text-accent hover:underline flex items-center gap-1"
           >
-            <span>View All Featured</span>
+            <span>Browse featured order</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -46,6 +46,7 @@ export const FeaturedSection: React.FC = () => {
             <ProductCard key={product.id} product={product} />
           ))}
         </div>
+        {displayProducts.length === 0 && <p className="py-5 text-sm text-muted">No featured products are available yet.</p>}
       </div>
     </section>
   );

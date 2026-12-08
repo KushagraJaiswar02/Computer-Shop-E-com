@@ -24,6 +24,16 @@ export class Catalog {
     this.audit = connection.db!.collection<AuditRow>('catalogAudit');
   }
 
+  async facets(category?: string) {
+    const match = category ? {...visible, categoryId:category} : visible;
+    const [bounds, brands, specs] = await Promise.all([
+      this.products.aggregate([{$match:match}, {$group:{_id:null,min:{$min:'$priceMinor'},max:{$max:'$priceMinor'}}}]).next(),
+      this.products.aggregate([{$match:match}, {$group:{_id:'$brandId',name:{$first:'$brandName'}}}, {$sort:{name:1}}, {$project:{_id:0,id:'$_id',name:1}}]).toArray(),
+      category ? this.products.aggregate([{$match:match}, {$unwind:'$attributes'}, {$group:{_id:'$attributes.name',values:{$addToSet:'$attributes.value'}}}, {$sort:{_id:1}}]).toArray() : [],
+    ]);
+    return {min:(bounds?.min ?? 0)/100,max:(bounds?.max ?? 0)/100,brands,specs};
+  }
+
   private async write<T>(operation: (session: ClientSession) => Promise<T>) {
     try {
       return await this.connection.getClient().withSession(session => session.withTransaction(() => operation(session), {
@@ -123,6 +133,7 @@ export class Catalog {
     if (query.subcategory) filter.subcategoryId = query.subcategory;
     if (query.brand) filter.brandId = { $in: query.brand };
     const conditions: Filter<ProductRow>[] = [];
+    for (const [name,value] of query.spec ?? []) conditions.push({attributes:{$elemMatch:{name,value}}});
     if (query.inStock) conditions.push({ $or: [{ stock: { $gt: 0 } }, { allowBackorder: true }] });
     if (query.deal) filter.discountPercent = { $gt: 0 };
     if (query.minPrice !== undefined || query.maxPrice !== undefined) {

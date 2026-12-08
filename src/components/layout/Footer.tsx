@@ -22,7 +22,7 @@ export const Footer: React.FC<{ homeBackground?: boolean }> = ({ homeBackground 
         <nav aria-label="Hardware categories">
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-main">Hardware</h2>
           <ul className="space-y-2 text-muted">
-            {categories.filter(category => category.count > 0).map(category => <li key={category.slug}><Link to={category.href} className="hover:text-main">{category.name}</Link></li>)}
+            {categories.map(category => <li key={category.slug}><Link to={category.href} className="hover:text-main">{category.name}</Link></li>)}
             <li><Link to="/shop" className="hover:text-main">All products</Link></li>
           </ul>
         </nav>
@@ -31,7 +31,7 @@ export const Footer: React.FC<{ homeBackground?: boolean }> = ({ homeBackground 
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-main">Customer links</h2>
           <ul className="space-y-2 text-muted">
             <li><Link to="/enquiry" className="hover:text-main">Product enquiry (demo)</Link></li>
-            <li><Link to="/account/orders" className="hover:text-main">Order history (demo)</Link></li>
+            <li><Link to="/account/orders" className="hover:text-main">Order history</Link></li>
             <li><Link to="/wishlist" className="hover:text-main">Wishlist</Link></li>
             <li><Link to="/compare" className="hover:text-main">Compare products</Link></li>
             <li><Link to="/contact" className="hover:text-main">Contact page</Link></li>
@@ -41,7 +41,7 @@ export const Footer: React.FC<{ homeBackground?: boolean }> = ({ homeBackground 
       </div>
 
       <div className="mt-8 flex flex-col items-start justify-between gap-2 border-t border-border pt-5 text-[11px] text-muted sm:flex-row sm:items-center">
-        <p><strong className="text-muted">Demonstration only.</strong> No live orders, payments or deliveries are processed.</p>
+        <p><strong className="text-muted">Test storefront.</strong> Checkout saves test orders. Payments, when enabled, use Razorpay Test Mode.</p>
         <p>Retailer business details and policies must be supplied before launch.</p>
       </div>
     </div>

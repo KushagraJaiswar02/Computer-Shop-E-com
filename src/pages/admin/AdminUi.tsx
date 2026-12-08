@@ -2,29 +2,17 @@ import React, { createContext, useContext, useEffect, useId, useMemo, useRef, us
 import { Link, useLocation } from 'react-router-dom';
 import { X, HelpCircle, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 
+import { useModalFocus } from '../../hooks/useModalFocus';
+
 export const AdminButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'danger' | 'quiet' }> = ({ variant = 'quiet', className = '', ...props }) => <button type="button" className={`au-button ${variant} ${className}`} {...props} />;
 export const PageHeading: React.FC<{ title: string; description?: string; action?: React.ReactNode }> = ({ title, description, action }) => <div className="au-page-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{action}</div>;
 export const Panel: React.FC<{ title?: string; children: React.ReactNode; className?: string }> = ({ title, children, className = '' }) => <section className={`au-panel ${className}`}>{title && <h2>{title}</h2>}{children}</section>;
 export const Badge: React.FC<{ children: React.ReactNode; title?: string }> = ({ children, title }) => <span className="au-badge" title={title}>{children}</span>;
 
 export const AdminModal: React.FC<{ title: string; children: React.ReactNode; onClose(): void; wide?: boolean; drawer?: boolean }> = ({ title, children, onClose, wide, drawer }) => {
-  const root = useRef<HTMLDivElement>(null), heading = useId(), close = useRef(onClose); close.current = onClose;
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement;
-    const overflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
-    (root.current?.querySelector<HTMLElement>('input:not([type=checkbox]),textarea,select') || root.current?.querySelector<HTMLElement>('button,a[href]'))?.focus();
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); close.current(); }
-      if (event.key !== 'Tab') return;
-      const nodes = Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select,textarea,a[href],[tabindex="0"]') || []).filter(node => node.getClientRects().length);
-      const first = nodes[0], last = nodes[nodes.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    };
-    document.addEventListener('keydown', key);
-    return () => { document.body.style.overflow = overflow; document.removeEventListener('keydown', key); previous?.focus(); };
-  }, []);
-  return <div className={`au-overlay ${drawer ? 'au-drawer-overlay' : ''}`} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><div ref={root} role="dialog" aria-modal="true" aria-labelledby={heading} className={`au-modal ${wide ? 'wide' : ''} ${drawer ? 'au-help-drawer' : ''}`}><div className="au-modal-heading"><h2 id={heading}>{title}</h2><AdminButton aria-label="Close dialog" onClick={onClose}><X size={18} /></AdminButton></div>{children}</div></div>;
+  const root=useRef<HTMLDivElement>(null), heading=useId();
+  useModalFocus(root,onClose);
+  return <div className={`au-overlay ${drawer ? 'au-drawer-overlay' : ''}`} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><div ref={root} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={heading} className={`au-modal ${wide ? 'wide' : ''} ${drawer ? 'au-help-drawer' : ''}`}><div className="au-modal-heading"><h2 id={heading}>{title}</h2><AdminButton aria-label="Close dialog" onClick={onClose}><X size={18} /></AdminButton></div>{children}</div></div>;
 };
 
 export function useUnsavedChanges(dirty: boolean) {
@@ -37,7 +25,18 @@ export function useUnsavedChanges(dirty: boolean) {
 }
 export const SaveBar: React.FC<{ dirty: boolean; onSave(): void; onDiscard(): void; label?: string }> = ({ dirty, onSave, onDiscard, label = 'Save changes' }) => <div className="au-savebar" role="region" aria-label="Save changes"><span role="status">{dirty ? 'You have unsaved changes' : 'All changes saved'}</span><div><AdminButton disabled={!dirty} onClick={onDiscard}>Discard</AdminButton><AdminButton variant="primary" disabled={!dirty} onClick={onSave}>{label}</AdminButton></div></div>;
 export const FormSection: React.FC<{ title: string; help?: string; children: React.ReactNode }> = ({ title, help, children }) => <fieldset className="au-form-section"><legend>{title}</legend>{help && <p className="au-muted">{help}</p>}<div className="au-fields">{children}</div></fieldset>;
-export const Field: React.FC<{ label: string; help?: string; error?: string; children: React.ReactNode }> = ({ label, help, error, children }) => <label className="au-field"><span>{label}</span>{children}{help && <small>{help}</small>}{error && <small role="alert" className="au-error">{error}</small>}</label>;
+export const Field: React.FC<{ label: string; help?: string; error?: string; children: React.ReactNode }> = ({ label, help, error, children }) => {
+  const id=useId();
+  const control=React.isValidElement<React.AriaAttributes>(children) ? React.cloneElement(children,{
+    'aria-labelledby':children.props['aria-labelledby'] ?? `${id}-label`,
+    'aria-describedby':[children.props['aria-describedby'],help && `${id}-help`,error && `${id}-error`].filter(Boolean).join(' ') || undefined,
+    'aria-invalid':error ? true : children.props['aria-invalid'],
+  }) : children;
+  return <label className="au-field"><span id={`${id}-label`}>{label}</span>{control}
+    {help && <small id={`${id}-help`}>{help}</small>}
+    {error && <small id={`${id}-error`} role="alert" className="au-error">{error}</small>}
+  </label>;
+};
 
 interface Toast { message: string; undo?: () => void; }
 const ToastContext = createContext<(message: string, undo?: () => void) => void>(() => undefined);

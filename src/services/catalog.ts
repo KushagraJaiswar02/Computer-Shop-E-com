@@ -57,7 +57,7 @@ export async function bySlug(slug: string) {
 
 export async function productsPage(params: URLSearchParams) {
   const query = new URLSearchParams();
-  for (const key of ['page','limit','q','brand','category','subcategory','deal','inStock','minPrice','maxPrice','sort']) {
+  for (const key of ['page','limit','q','brand','category','subcategory','deal','inStock','minPrice','maxPrice','sort','spec']) {
     const value = params.get(key)?.trim();
     if (value) query.set(key, value);
   }

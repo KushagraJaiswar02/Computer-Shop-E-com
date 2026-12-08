@@ -52,7 +52,67 @@ test('admin products use the storefront database', async t => {
   await page.getByText('Product unpublished.').waitFor();
   assert.equal((await ctx.request.get(origin+'/api/products/'+saved._id)).status(),404);
   await page.setViewportSize({width:390,height:844});
-  await page.getByText('Best viewed on desktop').waitFor();
+  await page.getByRole('button',{name:'Open navigation'}).waitFor();
+  await updated.waitFor();
+
+  await page.setViewportSize({width:1280,height:850});
+  page.once('dialog', confirmation=>confirmation.accept());
+  await updated.getByRole('button',{name:'Archive'}).click();
+  await page.getByText('Product archived.').waitFor();
+  await go('/admin/archive');
+  await page.getByText('Browser Updated GPU',{exact:true}).waitFor();
+  page.once('dialog', confirmation=>confirmation.accept());
+  await page.getByRole('button',{name:'Restore product'}).click();
+  await page.getByText('Product restored as an unpublished draft.').waitFor();
+  const restored=await connection.db.collection('products').findOne({_id:saved._id});
+  assert.equal(restored.published,false);
+  assert.equal(restored.archived,false);
+  assert.equal((await ctx.request.get(origin+'/api/products/'+saved._id)).status(),404);
+  await go('/admin/products');
+  let creates=0, publications=0;
+  const adjustments=[];
+  await page.route('**/api/admin/products',route=>{
+    if (route.request().method()==='POST') creates++;
+    return route.continue();
+  });
+  await page.route('**/api/admin/products/*/stock',async route=>{
+    adjustments.push(route.request().postDataJSON().adjustmentId);
+    if (adjustments.length!==1) return route.continue();
+    assert.equal((await route.fetch()).status(),200);
+    return route.abort();
+  });
+  await page.route('**/api/admin/products/*/publication',route=>{
+    publications++;
+    return publications===1 ? route.fulfill({status:503,json:{error:'Publication temporarily unavailable.'}}) : route.continue();
+  });
+  await page.getByRole('button',{name:'Add product',exact:true}).click();
+  await dialog.getByLabel('Product name').fill('Recoverable GPU');
+  await dialog.getByLabel('SKU').fill('RECOVERABLE-GPU');
+  await dialog.getByLabel('Brand name').fill('Example');
+  await dialog.getByLabel('Brand identifier').fill('example');
+  await dialog.locator('label').filter({hasText:'Category'}).locator('select').first().selectOption('graphics-cards');
+  await dialog.getByLabel('Selling price (₹)').fill('199.50');
+  await dialog.getByLabel('Initial stock').fill('3');
+  await dialog.getByRole('checkbox',{name:'Publish after creation'}).check();
+  await dialog.getByRole('button',{name:'Save product'}).click();
+  await dialog.getByRole('alert').filter({hasText:'initializing stock'}).waitFor();
+  const created=await connection.db.collection('products').findOne({sku:'RECOVERABLE-GPU'});
+  assert.equal(created.stock,3);
+  assert.equal(created.published,false);
+  await dialog.getByRole('button',{name:'Continue setup'}).click();
+  await dialog.getByRole('alert').filter({hasText:'publishing the product'}).waitFor();
+  await dialog.getByText('Draft · 3 available · 0 reserved').waitFor();
+  await dialog.getByText('Initial stock adjustment recorded.',{exact:true}).waitFor();
+  assert.equal((await connection.db.collection('products').findOne({_id:created._id})).published,false);
+  await dialog.getByRole('button',{name:'Continue setup'}).click();
+  await page.getByText('Product created and published.',{exact:true}).waitFor();
+  const recovered=await connection.db.collection('products').findOne({_id:created._id});
+  assert.equal(recovered.published,true);
+  assert.equal(recovered.stock,3);
+  assert.equal(creates,1);
+  assert.equal(publications,2);
+  assert.equal(adjustments.length,2);
+  assert.equal(adjustments[0],adjustments[1]);
 });
 
 

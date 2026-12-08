@@ -3,23 +3,15 @@ import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { ProductCard } from '../product/ProductCard';
+import { CatalogStatus, useProductPage } from '../../features/catalog/useCatalog';
 
 export const BestsellersSection: React.FC = () => {
-  const { products, homepageConfig } = useStore();
-  const bestsellerIds = homepageConfig.bestsellerProductIds || [];
-  const featuredAndDealIds = new Set([
-    ...(homepageConfig.featuredProductIds || []),
-    ...(homepageConfig.dealProductIds || []),
-    ...products.filter(product => product.isFeatured || product.isDeal).map(product => product.id),
-  ]);
+  const { homepageConfig } = useStore();
+  const result = useProductPage(new URLSearchParams({ sort: 'featured', limit: '24' }));
+  const offset = homepageConfig.sections.find(section => section.id === 'bestsellers')?.itemLimit || 4;
+  const displayProducts = result.data?.products.slice(8, 8 + offset) ?? [];
 
-  const bestsellerProducts = products.filter(product =>
-    (bestsellerIds.includes(product.id) || product.isBestseller) && !featuredAndDealIds.has(product.id)
-  );
-  const sectionConfig = homepageConfig.sections.find(s => s.id === 'bestsellers');
-  const limit = sectionConfig?.itemLimit || 4;
-  const displayProducts = bestsellerProducts.slice(0, limit);
-
+  if (result.loading || result.error) return <section className="border-b border-border/80 bg-surface-soft/50 py-7"><div className="shop-container"><h2 className="text-lg font-bold sm:text-xl">Popular Hardware · Demo Picks</h2><CatalogStatus {...result} /></div></section>;
   if (displayProducts.length === 0) return null;
 
   return (
@@ -35,7 +27,7 @@ export const BestsellersSection: React.FC = () => {
             </p>
           </div>
           <Link
-            to="/shop?bestseller=true"
+            to="/shop?sort=featured"
             className="text-xs font-semibold text-accent dark:text-accent hover:underline flex items-center gap-1"
           >
             <span>Browse Demo Picks</span>
