@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, X, ArrowUpRight } from 'lucide-react';
+import { Search, X, ArrowRight, ArrowUpRight } from 'lucide-react';
 import { useStore } from '../../../context/StoreContext';
 import { KeyBadge } from '../../common/KeyBadge';
 import { formatPrice } from '../../../lib/utils';
@@ -70,7 +70,7 @@ export const HeaderSearch: React.FC = () => {
   return (
     <form onSubmit={handleSubmit} className="relative min-w-0 w-full flex-1" role="search">
       <div className="relative">
-        <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className="w-4 h-4 text-muted absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           ref={searchInputRef}
           type="text"
@@ -85,14 +85,14 @@ export const HeaderSearch: React.FC = () => {
           onFocus={() => query.trim().length >= 2 && setIsOpen(true)}
           onKeyDown={handleKeyDown}
           onBlur={() => window.setTimeout(() => setIsOpen(false), 120)}
-          placeholder="Search for products..."
-          className="h-11 w-full rounded-md border border-border bg-surface-soft pl-9 pr-20 text-xs text-main transition-colors placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-focus/20 dark:border-border dark:bg-surface-elevated/80 dark:text-main sm:text-sm"
+          placeholder="Search products, brands or categories"
+          className="h-11 w-full rounded-full border border-border/60 bg-surface-soft pl-11 pr-24 text-xs text-main transition-colors placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-focus/20 dark:border-border dark:bg-surface-elevated/80 dark:text-main sm:text-sm"
         />
-        {query && <button type="button" onClick={() => { setQuery(''); setIsOpen(false); setActiveIndex(-1); searchInputRef.current?.focus(); }} aria-label="Clear search" className="absolute right-11 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:hover:text-main"><X className="h-3.5 w-3.5" /></button>}
-        <div className={`pointer-events-none absolute right-11 top-1/2 -translate-y-1/2 ${query ? 'hidden' : ''}`}>
+        {query && <button type="button" onClick={() => { setQuery(''); setIsOpen(false); setActiveIndex(-1); searchInputRef.current?.focus(); }} aria-label="Clear search" className="absolute right-14 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:hover:text-main"><X className="h-3.5 w-3.5" /></button>}
+        <div className={`pointer-events-none absolute right-14 top-1/2 -translate-y-1/2 ${query ? 'hidden' : ''}`}>
           <KeyBadge>/</KeyBadge>
         </div>
-        <button type="submit" aria-label="Search products" title="Search products" className="absolute right-1 top-1/2 flex h-7 w-8 -translate-y-1/2 items-center justify-center rounded text-muted transition-colors hover:bg-accent/10 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-main dark:hover:bg-surface-soft dark:hover:text-accent"><Search className="h-4 w-4" /></button>
+        <button type="submit" aria-label="Search products" title="Search products" className="absolute right-1.5 top-1/2 flex h-8 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-primary text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"><ArrowRight aria-hidden="true" className="h-4 w-4" /></button>
       </div>
       {isOpen && query.trim().length >= 2 && (
         <div className="absolute inset-x-0 top-full z-50 mt-2 overflow-hidden rounded-xl border border-border bg-surface shadow-xl dark:border-border dark:bg-surface" onMouseDown={event => event.preventDefault()}>

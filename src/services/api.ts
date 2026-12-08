@@ -17,11 +17,11 @@ export function resetCsrf(token?: string) {
   pending = undefined;
 }
 
-async function send<T>(path: `/api/${string}`, method: Method, body?: unknown, headers: Record<string,string> = {}): Promise<T> {
+async function send<T>(path: `/api/${string}`, method: Method, body?: unknown, headers: Record<string,string> = {}, signal?:AbortSignal): Promise<T> {
   let response: Response;
   let text: string;
   try {
-    response = await fetch(path, { method, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+    response = await fetch(path, { method, signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
       headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body) });
     text = await response.text();
@@ -49,10 +49,10 @@ function token() {
   return pending;
 }
 
-export async function api<T>(path: `/api/${string}`, method: Method = 'GET', body?: unknown): Promise<T> {
+export async function api<T>(path: `/api/${string}`, method: Method = 'GET', body?: unknown, signal?:AbortSignal): Promise<T> {
   const start = generation;
   try {
-    return await send<T>(path, method, body, method === 'GET' ? {} : { 'X-CSRF-Token': await token() });
+    return await send<T>(path, method, body, method === 'GET' ? {} : { 'X-CSRF-Token': await token() }, signal);
   } catch (error) {
     if (generation === start && error instanceof ApiError) {
       const expired = error.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/me';

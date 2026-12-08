@@ -4,8 +4,10 @@ import { ApiError } from '../auth/service.js';
 
 export type Binding = { _id:string; customerId:string; provider:'razorpay-test'; amountMinor:number; currency:'INR';
   providerOrderId?:string; createdAt:Date; updatedAt:Date; leaseUntil:Date;
+  launchId?:string; operationId?:string; issuedAt?:Date;
   nextPaymentCheck?:Date; lastPaymentCheck?:Date; paymentCheckCount?:number; paymentCheckOutcome?:'checked'|'unresolved'|'error'|'mismatch' };
 export type Attempt = { _id:string; internalPaymentId:string; shopOrderId:string; providerOrderId:string; amountMinor:number; currency:'INR';
+  launchId?:string;
   providerStatus:'captured'|'authorized'|'failed'; status:'processing'|'paid'|'failed'|'reconciliation';
   failureCode?:string; createdAt:Date; updatedAt:Date; verifiedAt?:Date };
 export type Refund = { _id:string; paymentId:string; amount:number; status:'requested'|'pending'|'processed'|'failed';

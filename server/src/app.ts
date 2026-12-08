@@ -1,3 +1,4 @@
+import { mountBanners } from './banners.js';
 import { Payments } from './payments/service.js';
 import { adminOverview } from './admin/overview.js';
 import { customerSecurityRouter } from './auth/customerSecurityRoutes.js';
@@ -56,7 +57,8 @@ export async function createApp(env: Environment, connection: Connection, connec
       res.sendStatus(204);
     });
   }
-  app.use(express.json({ limit: '32kb' }));
+  const parseJson = express.json({ limit: '32kb' });
+  app.use((req,res,next) => req.method === 'PATCH' && req.path === '/api/admin/banners' ? next() : parseJson(req,res,next));
 
   app.get(['/api/health', '/health'], (req, res) => {
     if (!healthQuery.safeParse(req.query).success) {
@@ -87,6 +89,7 @@ export async function createApp(env: Environment, connection: Connection, connec
     }
     next();
   });
+  mountBanners(app, connection);
   app.use('/api/checkout', checkoutRouter(orders, authenticate,paymentLimit,payments));
   app.use('/api/orders', orderRouter(orders, authenticate,false,paymentLimit,connection.db!,payments));
   app.use('/api/admin/orders', orderRouter(orders, authenticate,true,paymentLimit,connection.db!,payments));

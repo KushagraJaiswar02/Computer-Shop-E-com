@@ -41,4 +41,15 @@ test('admin manages an order through the existing state machine',async t=>{
   const history=await connection.db.collection('orderHistory').find({orderId:order.id}).toArray();
   assert.deepEqual(history.map(e=>e.action).sort(),['created','delivered','processing','shipped','verified_payment']);
   assert.equal((await connection.db.collection('orders').findOne({_id:order.id})).status,'delivered');
+
+  await carts.set(owner,'order-browser',1,true);
+  const secondQuote=await orders.preview(owner);
+  const {order:pending}=await orders.checkout(owner,{checkoutRequestId:randomUUID(),quoteFingerprint:secondQuote.quoteFingerprint,
+    paymentMethod:'online',shippingAddress:order.shippingAddress});
+  await go('/admin/orders?order='+pending.id);
+  await dialog.getByLabel('Cancellation reason').fill('Test cancellation before payment');
+  page.once('dialog',confirmation=>confirmation.accept());
+  await dialog.getByRole('button',{name:'Cancel order'}).click();
+  await dialog.getByText('Order cancelled. Check the refund status below for paid orders.',{exact:true}).waitFor();
+  assert.equal((await connection.db.collection('orders').findOne({_id:pending.id})).status,'cancelled');
 });

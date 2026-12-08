@@ -15,7 +15,7 @@ interface ActiveFilterChipsProps {
   minDataPrice: number;
   maxDataPrice: number;
   categories: Category[];
-  brands: Brand[];
+  brands: Pick<Brand,'id'|'name'>[];
   onRemoveFilter: (key: string, value?: string) => void;
   onClearAll: () => void;
 }

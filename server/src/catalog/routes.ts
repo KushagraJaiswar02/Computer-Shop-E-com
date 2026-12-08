@@ -7,6 +7,7 @@ import { createProduct, editProduct, createCategory, editCategory, publish, list
 
 export function publicCatalog(catalog: Catalog) {
   const api = Router();
+  api.get('/catalog/facets', async (req,res) => { res.json(await catalog.facets(slug.optional().parse(req.query.category))); });
   api.get('/products', async (req, res) => { res.json(await catalog.list(listing.parse(req.query))); });
   api.get('/products/:slug', async (req, res) => {
     emptyBody.parse(req.query);

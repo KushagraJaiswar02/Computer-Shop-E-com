@@ -19,7 +19,25 @@ test('admin can inspect stored payment, refund and exception records',async t=>{
   const dialog=page.getByRole('dialog');await dialog.getByText(/Razorpay pay_Browser1/).waitFor();
   await dialog.getByRole('button',{name:'Close dialog'}).click();
   await go('/admin/refunds');await page.getByRole('row').filter({hasText:'rfnd_Browser1'}).waitFor();
-  await page.getByRole('button',{name:'View refund'}).click();await page.getByText(/Pending means the provider outcome/).waitFor();
+  await page.getByRole('button',{name:'View refund'}).click();await page.getByRole('dialog').getByText(/Refund processing/).waitFor();
+  for (const [status,expected,lastFailureAt] of [
+    ['requested','Refund queued'], ['pending','Refund processing · outcome unconfirmed',now],
+    ['processed','Refunded'], ['failed','Refund failed'],
+  ]) {
+    await db.collection('razorpayRefunds').updateOne({_id:id},{$set:{status,...(lastFailureAt && {lastFailureAt})}});
+    await go('/admin/refunds');
+    await page.getByRole('row').filter({hasText:'rfnd_Browser1'}).getByText(expected,{exact:true}).waitFor();
+  }
+  await db.collection('razorpayOrders').updateOne({_id:id},{$set:{paymentCheckOutcome:'mismatch'}});
+  await page.route('**/api/admin/payment-exceptions?*',async route=>{
+    const response=await route.fetch();
+    const json=await response.json();
+    json.exceptions[0].issues.push('constructor');
+    await route.fulfill({response,json});
+  });
   await go('/admin/payment-exceptions');await page.getByText(/Associated shop order is missing/).waitFor();
   await page.getByText(/Refund needs follow-up/).waitFor();
+  await page.getByText('Provider records did not match the shop payment details.',{exact:false}).waitFor();
+  await page.getByText('Unrecognized check result. Review the technical code.',{exact:false}).waitFor();
+  await page.getByText('constructor',{exact:true}).waitFor();
 });

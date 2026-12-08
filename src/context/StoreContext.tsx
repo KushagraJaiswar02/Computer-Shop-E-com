@@ -1,3 +1,5 @@
+import { api } from '../services/api';
+type BannerSettings = Pick<HomepageConfig, 'heroSlides' | 'heroIntervalMs'>;
 import { useCart } from '../features/cart/useCart';
 import { authorize, audit } from '../services/admin/mockAdmin';
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
@@ -79,6 +81,7 @@ interface StoreContextType {
   // Wishlist
   wishlist: string[]; // product IDs
   toggleWishlist: (productId: string) => void;
+  removeFromWishlist: (productId: string) => void;
   isInWishlist: (productId: string) => boolean;
 
   // Compare
@@ -90,6 +93,7 @@ interface StoreContextType {
   // Homepage Config (Admin editable!)
   homepageConfig: HomepageConfig;
   updateHomepageConfig: (newConfig: Partial<HomepageConfig>) => void;
+  publishBanners: (settings: BannerSettings) => Promise<void>;
   resetHomepageConfig: () => void;
 
   // Orders
@@ -164,7 +168,7 @@ const referenceHomepageSectionOrder: Record<string, number> = {
   trust_support: 8,
 };
 
-const heroModeSequence: HeroMode[] = ['hot_deals', 'brands', 'new_arrivals'];
+const heroModeSequence: HeroMode[] = ['hot_deals', 'brands', 'new_arrivals', 'home', 'shop', 'gaming'];
 const legacyDefaultHeroSlides = [
   {
     title: 'High-Performance Gaming Laptops & Workstations',
@@ -236,7 +240,7 @@ const normalizeHomepageConfig = (stored: any): HomepageConfig => {
         title: slide.title || '',
         description: slide.description ?? slide.subtitle ?? '',
         eyebrow: slide.eyebrow ?? slide.badge ?? '',
-        imageUrl,
+        imageUrl: slide.useCustomImage ? imageUrl : modeTemplate.imageUrl,
         mobileImageUrl: slide.mobileImageUrl || '',
         imageAlt: matchingDefaultImage?.includes('photo-1527443224154-c4a3942d3acf')
           ? 'Gaming monitor, keyboard and mouse on a gaming desk'
@@ -248,7 +252,7 @@ const normalizeHomepageConfig = (stored: any): HomepageConfig => {
         isActive: Boolean(slide.isActive),
         sortOrder: Number.isFinite(slide.sortOrder) ? slide.sortOrder : index,
       };
-    }),
+    }).concat(base.heroSlides.filter(item => !slides.some((slide: any) => slide.heroMode === item.heroMode || slide.id === item.id))),
   };
 };
 
@@ -351,6 +355,9 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   };
 
   const isInWishlist = (productId: string) => wishlist.includes(productId);
+  const removeFromWishlist = (productId: string) => {
+    setWishlist(current => current.filter(id => id !== productId));
+  };
 
   // Compare
   const [compareList, setCompareList] = useState<string[]>(() => {
@@ -402,6 +409,19 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     localStorage.setItem(LOCAL_STORAGE_KEYS.HOMEPAGE, JSON.stringify(homepageConfig));
   }, [homepageConfig]);
 
+  const [published, setPublished] = useState<{revision:number; settings:BannerSettings | null} | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api<NonNullable<typeof published>>('/api/banners','GET',undefined,controller.signal)
+      .then(data => { if (!controller.signal.aborted) setPublished(data); }).catch(() => {});
+    return () => controller.abort();
+  }, []);
+  const storefrontConfig = React.useMemo(() => ({...homepageConfig, ...published?.settings}), [homepageConfig, published]);
+  const publishBanners = async (settings: BannerSettings) => {
+    if (!published) throw new Error('Banner settings could not be loaded. Reload and try again.');
+    const {revision} = await api<{revision:number}>('/api/admin/banners','PATCH',{revision:published.revision, settings});
+    setPublished({revision, settings});
+  };
   const updateHomepageConfig = (newConfig: Partial<HomepageConfig>) => {
     const user = authorize('banners.write');
     audit(user, 'homepage', 'config', 'update', homepageConfig, { ...homepageConfig, ...newConfig });
@@ -527,12 +547,14 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         setIsCartOpen,
         wishlist,
         toggleWishlist,
+        removeFromWishlist,
         isInWishlist,
         compareList,
         toggleCompare,
         clearCompare,
         isInCompare,
-        homepageConfig,
+        homepageConfig: storefrontConfig,
+        publishBanners,
         updateHomepageConfig,
         resetHomepageConfig,
         orders,

@@ -59,6 +59,10 @@ const listingFields = {
   sort: z.enum(['featured','price-asc','price-desc','newest','discount']).default('featured'),
   inStock: z.stringbool({ truthy: ['true'], falsy: ['false'] }).optional(),
   deal: z.stringbool({ truthy: ['true'], falsy: ['false'] }).optional(),
+  spec: z.string().max(4000).transform((raw, ctx) => {
+    try { return z.array(z.tuple([z.string().min(1).max(200), z.string().min(1).max(500)])).max(16).parse(JSON.parse(raw)); }
+    catch { ctx.addIssue({code:'custom',message:'Invalid specifications'}); return z.NEVER; }
+  }).optional(),
   minPrice: rupees.optional(), maxPrice: rupees.optional(),
 };
 const validPriceRange = (v: { minPrice?: number; maxPrice?: number }) => v.minPrice === undefined || v.maxPrice === undefined || v.minPrice <= v.maxPrice;

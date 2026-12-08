@@ -6,7 +6,8 @@ import { FilterSidebar } from './FilterSidebar';
 interface MobileFilterDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  brands: Brand[];
+  extraFilters?: React.ReactNode;
+  brands: Pick<Brand,'id'|'name'>[];
   products: Product[];
   activeBrands: string[];
   onToggleBrand: (brandId: string) => void;

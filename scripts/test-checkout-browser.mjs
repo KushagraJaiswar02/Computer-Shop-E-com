@@ -28,8 +28,40 @@ test('Razorpay window dismissal, failure and lost verification response recover 
     await page.getByLabel(label,{exact:true}).fill(value);
   await page.getByRole('button',{name:'Pay with Razorpay'}).evaluate(b=>{b.click();b.click();});
   await page.waitForFunction(()=>window.opens===1);
+  const second=await ctx.browser().newContext();
+  t.after(()=>second.close());
+  const secondBootstrap=await second.request.post(origin+'/api/auth/csrf',{headers:{Origin:origin,'X-CSRF-Bootstrap':'1'}});
+  const secondLogin=await second.request.post(origin+'/api/auth/login',{
+    headers:{Origin:origin,'X-CSRF-Token':(await secondBootstrap.json()).csrfToken},data:login,
+  });
+  assert.equal(secondLogin.status(),200);
+  const existing=await connection.db.collection('razorpayOrders').findOne({});
+  const competing=await second.request.post(origin+'/api/orders/'+existing._id+'/payment',{
+    headers:{Origin:origin,'X-CSRF-Token':(await secondLogin.json()).csrfToken},data:{operationId:randomUUID()},
+  });
+  assert.equal(competing.status(),409);
+  assert.equal((await connection.db.collection('razorpayOrders').findOne({_id:existing._id})).launchId,existing.launchId);
+  await second.route('**/*', route=>new URL(route.request().url()).origin===origin ? route.continue() : route.abort());
+  const otherPage=await second.newPage();
+  await otherPage.goto(origin+'/account/orders/'+existing._id,{waitUntil:'domcontentloaded',timeout:45000});
+  await otherPage.getByRole('button',{name:'Pay with Razorpay'}).click();
+  await otherPage.getByText('Another tab or session cannot start a competing payment.',{exact:false}).waitFor();
+  assert.equal(await otherPage.getByRole('button',{name:'Pay with Razorpay'}).isDisabled(),true);
+  await otherPage.close();
   await page.evaluate(()=>window.testPopup.close());
   await page.getByText('Payment window closed.',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Cancel order'}).click();
+  await page.getByText('Cancellation is unavailable while payment may still be processing.',{exact:false}).waitFor();
+  assert.equal((await connection.db.collection('orders').findOne({_id:existing._id})).status,'awaiting_payment');
+  let attempts=0;
+  await page.route('**/payment',route=>{
+    attempts++;
+    assert.equal(route.request().postDataJSON().operationId,existing.operationId);
+    return attempts===1 ? route.fulfill({status:503,json:{error:'Payment is being reconciled. Refresh the order and retry.'}}) : route.continue();
+  });
+  await page.getByRole('button',{name:'Pay with Razorpay'}).click();
+  await page.getByText('Payment status unresolved',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Payment successful',{exact:true}).count(),0);
   await page.getByRole('button',{name:'Pay with Razorpay'}).click();
   await page.waitForFunction(()=>window.opens===2);
   await page.evaluate(()=>window.testPopup.fail());
@@ -44,6 +76,7 @@ test('Razorpay window dismissal, failure and lost verification response recover 
   await page.getByRole('heading',{name:'Order confirmed'}).waitFor();
   await page.getByText('Payment successful',{exact:true}).waitFor();
   assert.equal(creates,1);
+  assert.equal(attempts,3);
   assert.equal(await connection.db.collection('orders').countDocuments({}),1);
 });
 
@@ -75,6 +108,49 @@ test('online checkout recovery on desktop and mobile',async t=>{
   for(const field of ['priceMinor','stock','role','status','paymentStatus','customerId']){
     assert.equal((await post('checkout',{...valid,[field]:1},csrf)).status(),400);
   }
+  let checkoutWrites=0;
+  await page.route('**/api/checkout',route=>{checkoutWrites++;return route.continue();});
+  const owner=(await (await api.get(origin+'/api/auth/me')).json()).user.id;
+  await page.addInitScript(({key})=>{
+    if (sessionStorage.getItem('test-block-checkout')==='true') {
+      const original=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(k,v){
+        if(k===key) throw new DOMException('fixture quota','QuotaExceededError');
+        return original.call(this,k,v);
+      };
+    }
+    if (sessionStorage.getItem('test-deny-checkout')==='true') {
+      const original=Storage.prototype.getItem;
+      Storage.prototype.getItem=function(k){
+        if(k===key) throw new DOMException('fixture blocked','SecurityError');
+        return original.call(this,k);
+      };
+    }
+  },{key:'compshop.checkout.'+owner});
+  await go('/checkout');
+  await page.evaluate(owner=>sessionStorage.setItem('compshop.checkout.'+owner,'{"shippingAddress":true}'),owner);
+  await page.reload();
+  await page.getByText('This tab has an unreadable saved checkout.',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Clear unreadable draft after checking orders'}).click();
+  await page.evaluate(()=>sessionStorage.setItem('test-deny-checkout','true'));
+  await page.reload();
+  await page.getByText('This browser is blocking checkout storage.',{exact:false}).waitFor();
+  await page.evaluate(()=>{
+    sessionStorage.removeItem('test-deny-checkout');
+    sessionStorage.setItem('test-block-checkout','true');
+  });
+  assert.equal((await post('cart/items',{productId:'board',quantity:1},csrf)).status(),200);
+  await page.reload();
+  for(const [label,value] of Object.entries({'Full name':'Test Buyer','Street address':'1 Main Road',City:'Pune',State:'MH','Postal code':'411001','Phone number':'9123456789'}))
+    await page.getByLabel(label,{exact:true}).fill(value);
+  await page.getByRole('button',{name:'Continue to payment setup'}).click();
+  await page.getByText('No order request was sent.',{exact:false}).waitFor();
+  assert.equal(checkoutWrites,0);
+  assert.equal(await db.collection('orders').countDocuments({}),0);
+  const initialCart=await (await api.get(origin+'/api/cart')).json();
+  assert.equal((await api.delete(origin+'/api/cart',{headers:{Origin:origin,'X-CSRF-Token':csrf},data:{expectedRevision:initialCart.revision}})).status(),200);
+  await page.evaluate(()=>sessionStorage.removeItem('test-block-checkout'));
+  await page.unroute('**/api/checkout');
   for(const mobile of [false,true]){
     if(mobile)await page.setViewportSize({width:390,height:844});
     assert.equal((await post('cart/items',{productId:'board',quantity:1},csrf)).status(),200);
@@ -103,6 +179,15 @@ test('online checkout recovery on desktop and mobile',async t=>{
       assert.equal((await post('orders/'+created._id+'/confirm',{},csrf)).status(),404);
       await page.unroute('**/api/checkout');
       await page.reload();
+      let recoveredRequest;
+      await page.route('**/api/checkout',route=>{
+        recoveredRequest=route.request().postDataJSON().checkoutRequestId;
+        return route.fulfill({status:503,json:{error:'Checkout temporarily unavailable.'}});
+      });
+      await page.getByRole('button',{name:'Retry checkout'}).click();
+      await page.getByText('The order outcome is unknown.',{exact:false}).waitFor();
+      assert.equal(recoveredRequest,created.checkoutRequestId);
+      await page.unroute('**/api/checkout');
       await page.getByRole('button',{name:'Retry checkout'}).click();
       await page.getByText('Payment · Online · pending',{exact:true}).waitFor();
       assert(page.url().endsWith(created._id));
@@ -111,12 +196,20 @@ test('online checkout recovery on desktop and mobile',async t=>{
       const currentCart=await (await api.get(origin+'/api/cart')).json();
       assert.equal((await api.delete(origin+'/api/cart',{headers:{Origin:origin,'X-CSRF-Token':csrf},data:{expectedRevision:currentCart.revision}})).status(),200);
     }else{
+      await page.evaluate(owner=>{
+        const remove=Storage.prototype.removeItem;
+        Storage.prototype.removeItem=function(key){
+          if(key==='compshop.checkout.'+owner) throw new DOMException('fixture cleanup blocked','SecurityError');
+          return remove.call(this,key);
+        };
+      },owner);
       await page.getByText('Online payment integration is not available yet.',{exact:false}).waitFor();
       const checkoutResponse=page.waitForResponse(response=>response.url().endsWith('/api/checkout')&&response.request().method()==='POST');
       await page.getByRole('button',{name:'Continue to payment setup'}).evaluate(button=>button.click());
       const response=await checkoutResponse;
       assert.equal(response.status(),201,await response.text());
       await page.waitForURL('**/order-confirmation/**');
+      await page.getByText('Your order is saved. This tab could not clear the old checkout draft.',{exact:false}).waitFor();
       await page.getByText('Payment · Online · pending',{exact:true}).waitFor();
       await page.reload();
       await page.getByText('Payment · Online · pending',{exact:true}).waitFor();

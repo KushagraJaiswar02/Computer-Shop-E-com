@@ -4,7 +4,7 @@ import type { Connection } from 'mongoose';
 import { ApiError } from '../auth/service.js';
 import type { ProductRow } from '../catalog/models.js';
 import { maxStock } from '../catalog/validation.js';
-import { queueRefund } from '../payments/records.js';
+import { queueRefund, type Binding } from '../payments/records.js';
 import { orderView, type Checkout, type Line, type Order, type Status } from './model.js';
 
 type Cart = { _id: string; revision: number; lines: { productId: string; quantity: number; observedPriceMinor: number }[] };
@@ -235,7 +235,7 @@ export class Orders {
         if (!payment?.reference || payment.currency !== row.currency || payment.amountMinor !== row.totalMinor || row.paymentMethod !== 'online')
           throw conflict('Payment details mismatch.');
         if (row.paymentStatus === 'paid' && row.paymentReference === payment.reference) return row;
-        if (row.status !== 'awaiting_payment') throw conflict('Order cannot accept payment.');
+        if (row.status !== 'awaiting_payment' || row.reservation.state !== 'active') throw conflict('Order cannot accept payment.');
         const paid = await update({ status:'confirmed', paymentStatus:'paid', confirmedAt:now, paymentReference:payment.reference,
           reservation:{ state:'consumed', expiresAt:null } }, { $expr:{ $gt:['$reservation.expiresAt','$$NOW'] } });
         if (!paid) throw conflict('Payment arrived after the reservation deadline.');
@@ -246,6 +246,11 @@ export class Orders {
       if (action === 'cancel') {
         if (row.status === 'cancelled') return row;
         if (!['awaiting_payment','confirmed','processing'].includes(row.status)) throw conflict('Order cannot be cancelled.');
+        if (row.status === 'awaiting_payment') {
+          const binding = await this.db.collection<Binding>('razorpayOrders').findOne({_id:id},{session});
+          if (binding && (!binding.launchId || binding.issuedAt))
+            throw conflict('Payment may still be in progress. Check the order after the reservation expires.');
+        }
         if (customerRole === 'admin' && !customerId && row.paymentStatus === 'paid') {
           const binding=await this.db.collection<{_id:string}>('razorpayOrders').findOne({_id:id},{session});
           const attempt=row.paymentReference && await this.db.collection<{_id:string;shopOrderId:string;providerStatus:string}>('razorpayPayments')

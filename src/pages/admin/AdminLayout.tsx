@@ -1,3 +1,5 @@
+import { useModalFocus } from '../../hooks/useModalFocus';
+import { RouteContent } from '../../components/layout/RouteContent';
 import { brandConfig } from '../../config/brand';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import React, { useEffect, useRef, useState } from 'react';
@@ -30,7 +32,7 @@ export const adminNavigation = [
   { label: 'Settings', path: '/admin/settings', icon: Settings },
 ];
 export const AdminLayout: React.FC = () => {
-  const mobile = useMediaQuery('(max-width: 767px)');
+  const mobile = useMediaQuery('(max-width: 900px)');
   const location = useLocation(), navigate = useNavigate(), auth = useAuth();
   const [adminTheme, setAdminTheme] = useState<'light' | 'dark'>(() => {
     try { const saved = localStorage.getItem('compshop_admin_theme'); if (saved === 'light' || saved === 'dark') return saved; } catch { /* Use system preference. */ }
@@ -43,7 +45,8 @@ export const AdminLayout: React.FC = () => {
   const current = adminNavigation.find(item => item.path === location.pathname);
   const title = current?.label || 'Admin panel';
   const group = location.pathname.match(/products|categories|brands|archive/) ? 'Products' : location.pathname.match(/homepage-builder|banners|featured|deals|announcement/) ? 'Storefront' : '';
-  useEffect(() => { setDrawer(false); setSearchOpen(false); if (userMenu.current) userMenu.current.open = false; window.scrollTo(0, 0); }, [location.pathname, location.search]);
+  useEffect(() => { setDrawer(false); setSearchOpen(false); if (userMenu.current) userMenu.current.open = false; }, [location.pathname, location.search]);
+  useEffect(() => { window.scrollTo(0, 0); }, [location.pathname]);
   useEffect(() => { if (!mobile) setDrawer(false); }, [mobile]);
   useEffect(() => {
     const outside = (event: PointerEvent) => { if (userMenu.current && !userMenu.current.contains(event.target as Node)) userMenu.current.open = false; };
@@ -54,29 +57,15 @@ export const AdminLayout: React.FC = () => {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !target.closest('input,textarea,select,[contenteditable=true]')) { event.preventDefault(); setSearchOpen(true); }
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !target.closest('input,textarea,select,[contenteditable=true],[role=dialog]')) { event.preventDefault(); setSearchOpen(true); }
     };
     document.addEventListener('keydown', key); return () => document.removeEventListener('keydown', key);
   }, []);
-  useEffect(() => {
-    if (!drawer) return;
-    const previous = document.activeElement as HTMLElement;
-    const old = document.body.style.overflow; document.body.style.overflow = 'hidden';
-    sidebar.current?.querySelector<HTMLElement>('a,button')?.focus();
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setDrawer(false);
-      if (event.key !== 'Tab') return;
-      const nodes = Array.from(sidebar.current?.querySelectorAll<HTMLElement>('a,button:not(:disabled)') || []).filter(node => node.getClientRects().length);
-      if (event.shiftKey && document.activeElement === nodes[0]) { event.preventDefault(); nodes[nodes.length - 1]?.focus(); }
-      if (!event.shiftKey && document.activeElement === nodes[nodes.length - 1]) { event.preventDefault(); nodes[0]?.focus(); }
-    };
-    document.addEventListener('keydown', key);
-    return () => { document.body.style.overflow = old; document.removeEventListener('keydown', key); previous?.focus(); };
-  }, [drawer]);
+  useModalFocus(sidebar,()=>setDrawer(false),mobile && drawer);
   return <div data-theme={adminTheme} className={`admin-app ${collapsed ? 'au-collapsed' : ''}`}>
     <AdminToastProvider>
-      {drawer && <div className="au-drawer-backdrop" onClick={() => setDrawer(false)} />}
-      <aside ref={sidebar} {...(mobile && !drawer ? { inert: '' } : {})} className={`au-sidebar ${drawer ? 'open' : ''}`} aria-label="Admin navigation" role={drawer ? 'dialog' : undefined} aria-modal={drawer ? true : undefined}>
+      {drawer && <div className="au-drawer-backdrop" data-modal-backdrop aria-hidden="true" onClick={() => setDrawer(false)} />}
+      <aside id="admin-sidebar" ref={sidebar} tabIndex={-1} {...(mobile && !drawer ? { inert: '' } : {})} className={`au-sidebar ${drawer ? 'open' : ''}`} aria-label="Admin navigation" role={drawer ? 'dialog' : undefined} aria-modal={drawer ? true : undefined}>
         <Link to="/admin" className="au-brand"><img className="au-brand-mark" src={brandConfig.logoPath} alt={brandConfig.logoAlt} width={34} height={34} /><span className="au-brand-copy">{brandConfig.shopName}<small>Admin</small></span></Link>
         <nav>{adminNavigation.map(item => {
           const count = 0;
@@ -84,12 +73,12 @@ export const AdminLayout: React.FC = () => {
         })}</nav>
         <div className="au-sidebar-foot"><AdminButton className="au-collapse" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => { const next = !collapsed; setCollapsed(next); localStorage.setItem('compshop_admin_collapsed', String(next)); }}>{collapsed ? <ChevronRight size={17} /> : <><ChevronLeft size={17} /> Collapse sidebar</>}</AdminButton><AdminButton className="au-mobile-menu" onClick={() => setDrawer(false)}><X size={17} /> Close menu</AdminButton></div>
       </aside>
-      <div className="au-workspace"><header className="au-topbar"><button ref={menuButton} className="au-button au-mobile-menu" aria-label="Open navigation" aria-expanded={drawer} onClick={() => setDrawer(true)}><Menu size={19} /></button><div className="au-topbar-page"><div className="au-title"><span className="au-header-brand"><img src={brandConfig.logoPath} alt={brandConfig.logoAlt} width={18} height={18} />Admin</span>{title}</div><nav aria-label="Breadcrumb" className="au-crumbs"><Link to="/admin">Admin</Link>{group && <><span>/</span><span>{group}</span></>}<span>/</span><span aria-current="page">{title}</span></nav></div>
+      <div className="au-workspace"><header className="au-topbar"><button ref={menuButton} className="au-button au-mobile-menu" aria-label="Open navigation" aria-controls="admin-sidebar" aria-expanded={drawer} onClick={() => setDrawer(true)}><Menu size={19} /></button><div className="au-topbar-page"><div className="au-title"><span className="au-header-brand"><img src={brandConfig.logoPath} alt={brandConfig.logoAlt} width={18} height={18} />Admin</span>{title}</div><nav aria-label="Breadcrumb" className="au-crumbs"><Link to="/admin">Admin</Link>{group && <><span>/</span><span>{group}</span></>}<span>/</span><span aria-current="page">{title}</span></nav></div>
         <button className="au-button au-global-search" onClick={() => setSearchOpen(true)}><Search size={17} /><span>Search orders</span><kbd className="au-badge">/</kbd></button>
         <Link to="/" className="au-link au-view-store">View store ↗</Link><AdminButton aria-label={`Switch to ${adminTheme === 'dark' ? 'light' : 'dark'} mode`} onClick={() => setAdminTheme(value => value === 'dark' ? 'light' : 'dark')}>{adminTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</AdminButton>
         <details ref={userMenu} className="au-user-menu"><summary className="au-button" aria-label="Your account"><UserRound size={17} /><span className="hidden lg:inline">{auth.user?.name.split(' ')[0] || 'Demo visitor'}</span></summary><div className="au-user-popover"><strong>{auth.user?.name || 'Public demo visitor'}</strong><p>{auth.user?.email || 'Changes are saved in this browser.'}</p><div className="au-stack"><Link className="au-link" to="/account">My account</Link>{auth.user ? <AdminButton onClick={async () => { try { await auth.logout(); navigate('/login'); } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not sign out.'); } }}>Sign out</AdminButton> : <Link className="au-link" to="/login?returnTo=%2Fadmin">Sign in</Link>}{error && <p role="alert">{error}</p>}</div></div></details>
-      </header><main className="au-content"><div className="au-page-tools"><div><Link to="/" className="au-link text-xs">← Back to store</Link><p className="au-demo-note">{['/admin','/admin/history','/admin/archive','/admin/orders','/admin/payments','/admin/refunds','/admin/payment-exceptions','/admin/customers'].includes(location.pathname) ? 'Records are loaded from the shop database.' : location.pathname === '/admin/products' || location.pathname.startsWith('/admin/inventory') ? 'Changes are saved to the shop catalogue.' : <>{adminConfig.DEMO_MODE && <strong>DEMO MODE</strong>}Changes are saved in this browser.</>}</p></div><AdminHelp /></div><Outlet /></main></div>
-      {searchOpen && <AdminModal title="Search orders" onClose={() => setSearchOpen(false)}><label className="au-search"><Search size={17} /><input autoFocus aria-label="Order search" placeholder="Order ID" value={query} onChange={event => setQuery(event.target.value)} /></label><p className="au-muted mt-4">Search stored orders by ID or customer details.</p>{query.trim() && <Link className="au-link" to={`/admin/orders?q=${encodeURIComponent(query.trim())}`}>Search orders →</Link>}</AdminModal>}
+      </header><main className="au-content" tabIndex={-1}><div className="au-page-tools"><div><Link to="/" className="au-link text-xs">← Back to store</Link><p className="au-demo-note">{['/admin','/admin/history','/admin/archive','/admin/orders','/admin/payments','/admin/refunds','/admin/payment-exceptions','/admin/customers'].includes(location.pathname) ? 'Records are loaded from the shop database.' : ['/admin/products','/admin/categories'].includes(location.pathname) || location.pathname.startsWith('/admin/inventory') ? 'Changes are saved to the shop catalogue.' : <>{adminConfig.DEMO_MODE && <strong>DEMO MODE</strong>}Changes are saved in this browser.</>}</p></div><AdminHelp /></div><RouteContent loading="Loading admin page…"><Outlet /></RouteContent></main></div>
+      {searchOpen && <AdminModal title="Search orders" onClose={() => setSearchOpen(false)}><label className="au-search"><Search size={17} /><input aria-label="Order search" placeholder="Order ID" value={query} onChange={event => setQuery(event.target.value)} /></label><p className="au-muted mt-4">Search stored orders by ID or customer details.</p>{query.trim() && <Link className="au-link" to={`/admin/orders?q=${encodeURIComponent(query.trim())}`}>Search orders →</Link>}</AdminModal>}
     </AdminToastProvider>
   </div>;
 };

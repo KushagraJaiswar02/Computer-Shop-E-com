@@ -1,6 +1,30 @@
 import { api } from '../../services/api';
 
 export type CheckoutOptions = { key:string; order_id:string; amount:number; currency:'INR' };
+export const isOperationId = (value:unknown): value is string =>
+  typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value);
+export class PaymentStorageError extends Error {}
+export class PaymentVerificationError extends Error {}
+export const verificationUncertain = 'Payment verification is uncertain. Check your order status before trying payment again.';
+const originalOperations = new Map<string,string>();
+
+export function paymentOperation(orderId:string, initial?:string) {
+  const key = 'compshop.payment.' + orderId;
+  if (initial) originalOperations.set(orderId,initial);
+  else if (originalOperations.has(orderId)) return originalOperations.get(orderId)!;
+  try {
+    const saved = sessionStorage.getItem(key);
+    if (!initial && saved!==null) {
+      if (!isOperationId(saved)) throw new Error('Invalid saved payment reference');
+      return saved;
+    }
+    const id = initial ?? crypto.randomUUID();
+    sessionStorage.setItem(key,id);
+    return id;
+  } catch {
+    throw new PaymentStorageError('This tab could not save or read the payment reference. Check the order status before trying again.');
+  }
+}
 type Result = { razorpay_payment_id:string; razorpay_order_id:string; razorpay_signature:string };
 type Popup = { open():void; close():void; on(name:string,handler:()=>void):void };
 type Constructor = new (options:CheckoutOptions & {name:string; handler:(result:Result)=>void;
@@ -32,8 +56,8 @@ export async function pay(orderId:string, options:CheckoutOptions) {
   const {razorpay_payment_id,razorpay_order_id,razorpay_signature}=result;
   try {
     await api('/api/orders/'+orderId+'/payment/verify' as `/api/${string}`,'POST',
-      {razorpay_payment_id,razorpay_order_id,razorpay_signature});
+      {razorpay_payment_id,razorpay_order_id,razorpay_signature},AbortSignal.timeout(25000));
   } catch {
-    throw new Error('Payment verification is uncertain. Check your order status before trying payment again.');
+    throw new PaymentVerificationError(verificationUncertain);
   }
 }

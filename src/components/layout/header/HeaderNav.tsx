@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, ChevronDown, ChevronRight, Gamepad2, LayoutGrid, Menu } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronRight, LayoutGrid, Menu } from 'lucide-react';
 import { useCategoryDirectory } from '../../../features/catalog/useCategoryDirectory';
 import { useMediaQuery } from '../../../hooks/useMediaQuery';
 import { MobileNavMenu } from './MobileNavMenu';
@@ -9,7 +9,7 @@ import './HeaderNav.css';
 export const HeaderNav: React.FC = () => {
   const categories = useCategoryDirectory();
   const available = categories;
-  const desktop = useMediaQuery('(min-width: 1024px)');
+  const desktop = useMediaQuery('(min-width: 1200px)');
   const location = useLocation();
   const id = `categories-${useId().replace(/:/g, '')}`;
   const [open, setOpen] = useState(false);
@@ -59,8 +59,8 @@ export const HeaderNav: React.FC = () => {
   };
 
   return (
-    <div className="primary-store-navigation">
-    <Link to="/gaming" className="gaming-nav-link" aria-label="Gaming section"><Gamepad2 aria-hidden="true"/><span>Gaming</span></Link>
+    <nav className="primary-store-navigation" aria-label="Store navigation">
+    <div className="store-primary-links">
     <div ref={rootRef} className="category-navigation" onKeyDown={event => {
       if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); closeMenu(true); }
     }} onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) closeMenu(); }} onPointerEnter={event => {
@@ -72,7 +72,7 @@ export const HeaderNav: React.FC = () => {
       window.clearTimeout(switching.current);
       if (!rootRef.current?.contains(document.activeElement) || document.activeElement === triggerRef.current) closing.current = window.setTimeout(() => closeMenu(), 200);
     }}>
-      <button ref={triggerRef} type="button" aria-label="Categories" aria-expanded={open} aria-controls={id} className="category-nav-trigger" onPointerEnter={event => {
+      <button ref={triggerRef} type="button" aria-label="Categories" aria-current={location.pathname === '/categories' || location.pathname.startsWith('/category/') ? 'page' : undefined} aria-expanded={open} aria-controls={id} className="category-nav-trigger" onPointerEnter={event => {
         if (!desktop || event.pointerType === 'touch') return;
         window.clearTimeout(closing.current);
         opening.current = window.setTimeout(() => setOpen(true), 120);
@@ -123,6 +123,8 @@ export const HeaderNav: React.FC = () => {
           </div>
         </nav>
       ) : <MobileNavMenu id={id} isOpen={open} onClose={() => closeMenu()} categories={categories} />)}
-    </div></div>
+    </div>
+    </div>
+    </nav>
   );
 };

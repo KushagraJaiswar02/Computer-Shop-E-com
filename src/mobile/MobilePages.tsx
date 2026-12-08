@@ -1,9 +1,11 @@
+import { DEFAULT_HOMEPAGE_CONFIG } from '../data/mockData';
+import { ShopPage } from '../pages/ShopPage';
 import { BrandPage } from '../pages/BrandPage';
 import { BrandsPage } from '../pages/BrandsPage';
 import { CartStatus } from '../features/cart/CartStatus';
 import { CatalogStatus, useProduct, useProductPage, PageLinks, useProductSuggestions } from '../features/catalog/useCatalog';
 import React, { useMemo, useState, useEffect } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Outlet, useLocation, useMatch, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ChevronRight, Search, Heart, ShoppingCart, SlidersHorizontal, ArrowDownUp, Star, X, Cpu, MemoryStick, HardDrive, Monitor, Package, Truck, CreditCard, Check, GitCompareArrows, UserRound, MapPin, ReceiptText, LogOut, Plus, Minus, Trash2, ZoomIn, Menu, ShieldCheck, MessageCircle, ChevronDown } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { CategorySection } from '../components/home/CategorySection';
@@ -13,13 +15,11 @@ import { manufacturerStyle, useBrandDirectory } from '../features/brands/useBran
 import { extractSpecChips } from '../features/catalog/specUtils';
 import { formatPrice } from '../lib/utils';
 import { useAuth } from '../features/account/useAuth';
-import { AccountError, AccountSkeleton } from '../features/account/AccountUi';
-import { safeReturnTo, errorMessage, validateRegistration, validateLogin } from '../services/account/validation';
+import { AuthScreen } from '../features/account/AuthScreen';
+import { useModalFocus } from '../hooks/useModalFocus';
+import { accountConfig } from '../config/account';
+import { errorMessage } from '../services/account/validation';
 import { cartPreviewConfig } from '../features/cart/cartUiConfig';
-import { AccountOrders, AccountOrderDetail } from '../features/checkout/Orders';
-import { AccountDetails } from '../features/account/AccountDetails';
-import { AccountAddresses } from '../features/account/AccountAddresses';
-import { AccountRequests } from '../features/account/AccountRequests';
 import type { Product } from '../types';
 import './mobile-pages.css';
 
@@ -35,13 +35,13 @@ function ProductTile({product, compact=false}: {product:Product; compact?:boolea
   const chips=extractSpecChips(product).slice(0,2);
   return <article className="m-card">
     <div className="m-card-media"><Link to={`/product/${product.slug}`} aria-label={product.name}><MobileProductImage src={product.images[0]} alt={product.name} loading="lazy"/></Link>
-      <button className="m-icon-button" aria-label={saved?'Remove from wishlist':'Add to wishlist'} aria-pressed={saved} onClick={()=>toggleWishlist(product.id)}><Heart size={19} fill={saved?'currentColor':'none'}/></button>
+      <button data-card-action="wish" className="m-icon-button" aria-label={saved?'Remove from wishlist':'Add to wishlist'} aria-pressed={saved} onClick={()=>toggleWishlist(product.id)}><Heart size={19} fill={saved?'currentColor':'none'}/></button>
     </div>
     <div className="m-card-content"><span style={{fontSize:12,color:'rgb(var(--color-text-muted))'}}>{product.brandName}</span>
       <Link to={`/product/${product.slug}`} className="m-card-name">{product.name}</Link>
       {chips.length>0&&<div className="m-specs">{chips.map(c=><span className="m-spec" key={c}>{c}</span>)}</div>}
-      <small>{product.categoryName} · {product.stockStatus==='backorder' ? 'Backorder' : product.stock>0 ? 'In stock' : 'Out of stock'}</small><div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:6,marginTop:8}}><div className="m-price">{formatPrice(product.price)}</div><button className="m-add" aria-label="Add to cart" disabled={loading || product.stock <= 0} onClick={async ()=>{if(!await addToCart(product))return;setAdded(true);window.setTimeout(()=>setAdded(false),900)}}>{added?<Check size={20}/>:<ShoppingCart size={19}/>}</button></div>{product.dealEndsAt&&secondsRemaining>0&&<small className="m-deal-countdown">Ends in {Math.floor(secondsRemaining/3600)}h {Math.floor(secondsRemaining%3600/60)}m</small>}
-      <button aria-label={`${compareList.includes(product.id)?'Remove from':'Add to'} compare`} onClick={()=>toggleCompare(product.id)} style={{marginTop:7,border:0,background:'transparent',color:'rgb(var(--color-text-muted))',fontSize:12,display:'flex',alignItems:'center',gap:5,padding:'4px 0'}}><GitCompareArrows size={14}/>{compareList.includes(product.id)?'Compared':'Compare'}</button>
+      <small>{product.categoryName} · {product.stockStatus==='backorder' ? 'Backorder' : product.stock>0 ? 'In stock' : 'Out of stock'}</small><div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:6,marginTop:8}}><div className="m-price">{formatPrice(product.price)}</div><button data-card-action="cart" className="m-add" aria-label="Add to cart" disabled={loading || product.stock <= 0} onClick={async ()=>{if(!await addToCart(product))return;setAdded(true);window.setTimeout(()=>setAdded(false),900)}}>{added?<Check size={20}/>:<ShoppingCart size={19}/>}</button></div>{product.dealEndsAt&&secondsRemaining>0&&<small className="m-deal-countdown">Ends in {Math.floor(secondsRemaining/3600)}h {Math.floor(secondsRemaining%3600/60)}m</small>}
+      <button data-card-action="compare" aria-label={`${compareList.includes(product.id)?'Remove from':'Add to'} compare`} onClick={()=>toggleCompare(product.id)} style={{marginTop:7,border:0,background:'transparent',color:'rgb(var(--color-text-muted))',fontSize:12,display:'flex',alignItems:'center',gap:5,padding:'4px 0'}}><GitCompareArrows size={14}/>{compareList.includes(product.id)?'Compared':'Compare'}</button>
     </div>
   </article>;
 }
@@ -49,11 +49,32 @@ function ProductTile({product, compact=false}: {product:Product; compact?:boolea
 function Section({title,href='/shop',children}: React.PropsWithChildren<{title:string;href?:string}>) { return <section className="m-section"><div className="m-section-head"><h2>{title}</h2><Link to={href}>View all</Link></div>{children}</section>; }
 
 function Home() {
+  const {products,homepageConfig}=useStore();
+  const brandDirectory=useBrandDirectory();
+  const [slide,setSlide]=useState(0);
+  const slides=homepageConfig.heroSlides.filter(item=>item.isActive).sort((a,b)=>a.sortOrder-b.sortOrder);
   const featured=useProductPage(new URLSearchParams({sort:'featured',limit:'8'}));
-  const newest=useProductPage(new URLSearchParams({sort:'newest',limit:'8'}));
   const deals=useProductPage(new URLSearchParams({deal:'true',sort:'discount',limit:'8'}));
-  const rail=(result:typeof featured)=>result.loading||result.error?<CatalogStatus {...result}/>:result.data?.products.length?<div className="m-rail">{result.data.products.map(p=><ProductTile key={p.id} product={p}/>)}</div>:<p className="m-subtitle">No products available yet.</p>;
-  return <div className="m-page"><div className="m-hero" style={{minHeight:190,borderRadius:24,padding:22,background:'rgb(var(--color-inverse))',color:'rgb(var(--color-inverse-text))'}}><h1 className="m-title">Find your next upgrade</h1><p>Explore computer hardware and components.</p><Link className="m-button" style={{display:'inline-flex',marginTop:14}} to="/shop">Browse the catalogue <ArrowRight size={16}/></Link></div><CategorySection allCategoriesHref="/categories"/><Section title="Discover hardware">{rail(featured)}</Section><Section title="New arrivals" href="/shop?sort=newest">{rail(newest)}</Section><Section title="Deals" href="/shop?deal=true">{rail(deals)}</Section></div>;
+  const activeSlide=slides[slide%Math.max(slides.length,1)];
+  const defaultImage=DEFAULT_HOMEPAGE_CONFIG.heroSlides.find(item=>item.heroMode===activeSlide?.heroMode)?.imageUrl;
+  const heroImage=activeSlide?.useCustomImage ? activeSlide.mobileImageUrl || activeSlide.imageUrl : defaultImage;
+  const rail=(rows:Product[],loading:boolean,error:string|undefined,retry:()=>void)=>loading||error?<CatalogStatus error={error} retry={retry}/>:rows.length?<div className="m-rail">{rows.map(product=><ProductTile key={product.id} product={product}/>)}</div>:<p className="m-subtitle">No products available yet.</p>;
+  const dealProducts=deals.data?.products??[];
+  const featuredProducts=(featured.data?.products??[]).filter(product=>product.isFeatured);
+  const onTouchStart=(event:React.TouchEvent<HTMLDivElement>)=>{event.currentTarget.dataset.startX=String(event.touches[0].clientX)};
+  const onTouchEnd=(event:React.TouchEvent<HTMLDivElement>)=>{const start=Number(event.currentTarget.dataset.startX||0);const delta=event.changedTouches[0].clientX-start;if(Math.abs(delta)>40&&slides.length)setSlide(current=>(current+(delta<0?1:slides.length-1))%slides.length)};
+  return <div className="m-page">
+    {activeSlide && <div className="m-hero" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{minHeight:210,borderRadius:0,overflow:'hidden',position:'relative',padding:22,backgroundImage:`linear-gradient(to bottom,rgb(var(--color-background)),transparent 9%,transparent 82%,rgb(var(--color-background))),linear-gradient(90deg, rgb(var(--color-inverse) / .94), rgb(var(--color-inverse) / .3)),url(${JSON.stringify(heroImage||'')})`,backgroundSize:'cover',backgroundPosition:activeSlide?.imagePosition||'center'}}>
+      <div style={{position:'relative',maxWidth:270,color:'rgb(var(--color-inverse-text))'}}><p style={{fontSize:12,fontWeight:700,color:'rgb(var(--color-primary))',textTransform:'uppercase'}}>{activeSlide?.eyebrow||'Built for your next upgrade'}</p><h1 className="m-title" style={{fontSize:27,lineHeight:1.08,margin:'10px 0'}}>{activeSlide?.title||'Power up your setup'}</h1><p style={{fontSize:14,lineHeight:1.4,marginBottom:14}}>{activeSlide?.description||'Find the hardware that moves you forward.'}</p><Link className="m-button" style={{display:'inline-flex',minHeight:44,padding:'0 14px',fontSize:14}} to={activeSlide?.ctaUrl||'/shop'}>{activeSlide?.ctaLabel||'Shop now'}<ArrowRight size={16}/></Link></div>
+      {slides.length>1&&<div style={{position:'absolute',bottom:5,right:6,display:'flex',gap:0}}>{slides.map((item,index)=><button key={item.id} aria-label={`Slide ${index+1}`} aria-pressed={index===slide} onClick={()=>setSlide(index)} style={{width:44,height:44,border:0,borderRadius:8,background:'transparent',position:'relative'}}><span style={{position:'absolute',left:'50%',top:'50%',transform:'translate(-50%,-50%)',width:index===slide?20:7,height:7,borderRadius:8,background:index===slide?'rgb(var(--color-primary))':'white'}}/></button>)}</div>}
+    </div>}
+    <CategorySection allCategoriesHref="/categories"/>
+    <Section title="Hot deals" href="/shop?deal=true">{rail(dealProducts,deals.loading,deals.error,deals.retry)}</Section>
+    <Section title="Shop by brand" href="/brands"><div className="m-rail">{brandDirectory.map(brand=><Link key={brand.id} to={`/brands/${brand.slug}`} className="manufacturer m-brand-chip" style={manufacturerStyle(brand.slug)}>{brand.logo?<span aria-hidden="true" dangerouslySetInnerHTML={{__html:brand.logo}}/>:null}<strong>{brand.name}</strong></Link>)}</div></Section>
+    <Section title="Trending products">{rail(featured.data?.products??products,featured.loading,featured.error,featured.retry)}</Section>
+    <div className="m-promo"><strong>Build your next setup</strong><p>Explore hand-picked components and accessories.</p><Link to="/shop" className="m-button" style={{display:'inline-flex'}}>Explore the shop</Link></div>
+    <Section title="Featured hardware" href="/shop?sort=featured">{rail(featuredProducts,featured.loading,featured.error,featured.retry)}</Section>
+  </div>;
 }
 
 function Categories({index=false}:{index?:boolean}) {
@@ -72,17 +93,27 @@ function SearchPage() {
   const matches = useProductSuggestions(q);
   const results = matches.data ?? [];
   const submit=(query=q)=>{if(!query.trim())return;const next=[query,...history.filter(h=>h!==query)].slice(0,5);setHistory(next);localStorage.setItem('mobile_search_history',JSON.stringify(next));navigate(`/shop?q=${encodeURIComponent(query)}`)};
-  return <div className="m-page"><div style={{display:'flex',gap:8,alignItems:'center'}}><button aria-label="Back" onClick={()=>navigate(-1)} style={{border:0,background:'transparent',padding:8}}><ArrowLeft/></button><input className="m-input" autoFocus value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&submit()} placeholder="Search laptops, GPUs..."/><button className="m-add" onClick={()=>submit()}><Search/></button></div>
+  return <div className="m-page"><div style={{display:'flex',gap:8,alignItems:'center'}}><button aria-label="Back" onClick={()=>navigate(-1)} style={{border:0,background:'transparent',padding:8}}><ArrowLeft/></button><input className="m-input" type="search" inputMode="search" aria-label="Search products" autoFocus value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&submit()} placeholder="Search laptops, GPUs..."/><button className="m-add" aria-label="Submit search" onClick={()=>submit()}><Search/></button></div>
     {!q&&<><Section title="Recent searches">{history.length?<div className="m-list">{history.map(h=><button className="m-row" key={h} onClick={()=>submit(h)}><Search size={18}/><span className="m-row-copy">{h}</span><ArrowRight size={17}/></button>)}</div>:<p className="m-subtitle">Your recent searches will appear here.</p>}</Section><Section title="Suggested searches"><div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{['Gaming laptops','RTX graphics cards','DDR5 RAM','NVMe SSD'].map(x=><button className="m-spec" style={{fontSize:14,padding:'10px 12px'}} key={x} onClick={()=>{setQ(x);submit(x)}}>{x}</button>)}</div></Section></>}
     {q&&<div className="m-list" style={{marginTop:18}}>{results.map(p=><Link key={p.id} to={`/product/${p.slug}`} className="m-row"><MobileProductImage src={p.images[0]} alt="" style={{width:58,height:54,objectFit:'contain'}}/><span className="m-row-copy"><strong>{p.name}</strong><small>{formatPrice(p.price)}</small></span><ChevronRight/></Link>)}{(matches.loading || matches.error) && <CatalogStatus {...matches} />}{!matches.loading && !matches.error && !results.length&&<p className="m-subtitle">No matches yet. Try another search.</p>}<button className="m-button" onClick={()=>submit()}>See all results</button></div>}
   </div>;
 }
 
-function useSheetHistory(open:boolean,onClose:()=>void){
-  const closeRef=React.useRef(onClose);closeRef.current=onClose;
-  useEffect(()=>{if(!open)return;const key=`sheet-${Date.now()}`;history.pushState({mobileSheet:key},'','#sheet');const pop=()=>closeRef.current();window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop)},[open]);
+function Sheet({title,onClose,children,footer}:{title:string;onClose:()=>void;children:React.ReactNode;footer?:React.ReactNode}){
+  const panel=React.useRef<HTMLElement>(null);
+  const titleId=React.useId();
+  useModalFocus(panel,onClose);
+  return <div className="m-bottom-sheet" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
+    <section ref={panel} className="m-sheet-panel" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
+      <div className="m-sheet-handle"/>
+      <div className="m-section-head"><h2 id={titleId}>{title}</h2>
+        <button className="m-icon-button" style={{position:'static'}} onClick={onClose} aria-label="Close dialog"><X aria-hidden="true"/></button>
+      </div>
+      <div className="m-sheet-content">{children}</div>
+      {footer&&<div className="m-sheet-footer">{footer}</div>}
+    </section>
+  </div>;
 }
-function Sheet({title,onClose,children,footer}:{title:string;onClose:()=>void;children:React.ReactNode;footer?:React.ReactNode}){const dismiss=()=>{if(history.state?.mobileSheet)history.back();else onClose()};return <div className="m-bottom-sheet" onMouseDown={e=>e.target===e.currentTarget&&dismiss()}><section className="m-sheet-panel" role="dialog" aria-modal="true" aria-label={title}><div className="m-sheet-handle"/><div className="m-section-head"><h2>{title}</h2><button className="m-icon-button" style={{position:'static'}} onClick={dismiss} aria-label="Close"><X/></button></div>{children}{footer&&<div className="m-sheet-footer">{footer}</div>}</section></div>}
 
 function Listing({pathCategory='',pathSubcategory=''}:{pathCategory?:string;pathSubcategory?:string}) {
   const {brands}=useStore(); const cats=useCategoryDirectory(); const [params,setParams]=useSearchParams(); const [sheet,setSheet]=useState<'filters'|'sort'|'search'|null>(null);
@@ -95,25 +126,25 @@ function Listing({pathCategory='',pathSubcategory=''}:{pathCategory?:string;path
   if (sub) queryParams.set('subcategory', sub);
   const result = useProductPage(queryParams);
   const filtered = result.data?.products ?? [];
-  const close=()=>setSheet(null); useSheetHistory(!!sheet,close);
+  const close=()=>setSheet(null);
   const title=sub?cats.find(c=>c.id===category)?.subcategories.find(x=>x.id===sub)?.name||'Products':category?cats.find(c=>c.id===category)?.name||'Products':'Shop hardware';
   const openFilters=()=>{setDraftBrand(brand);setDraftStock(params.get('inStock')==='true');setDraftDeal(params.get('deal')==='true');setDraftMin(Number(params.get('minPrice')||priceBounds[0]));setDraftMax(Number(params.get('maxPrice')||priceBounds[1]));setSheet('filters')};
   const applyFilters=()=>{const p=new URLSearchParams(params);p.delete('page');draftBrand.length?p.set('brand',draftBrand.join(',')):p.delete('brand');draftStock?p.set('inStock','true'):p.delete('inStock');draftDeal?p.set('deal','true'):p.delete('deal');draftMin>priceBounds[0]?p.set('minPrice',String(draftMin)):p.delete('minPrice');draftMax<priceBounds[1]?p.set('maxPrice',String(draftMax)):p.delete('maxPrice');setParams(p,{replace:true});close()};
   const activeCount=brand.length+Number(params.has('deal'))+Number(params.has('inStock'))+Number(params.has('minPrice')||params.has('maxPrice'));
-  return <div className="m-page"><div className="m-sticky-listing"><h1 className="m-title" style={{fontSize:24}}>{title}</h1><div className="m-list-tools"><button className="m-tool" onClick={()=>setSheet('search')}><Search size={18}/><span>{query||'Search products'}</span></button><button className="m-tool" onClick={openFilters}><SlidersHorizontal size={18}/>Filters{activeCount>0&&<b className="m-filter-count">{activeCount}</b>}</button><button className="m-tool" onClick={()=>setSheet('sort')}><ArrowDownUp size={18}/>Sort</button></div></div>
+  return <div className="m-page"><div className="m-sticky-listing"><h1 className="m-title" style={{fontSize:24}}>{title}</h1><div className="m-list-tools"><button className="m-tool" aria-haspopup="dialog" onClick={()=>setSheet('search')}><Search size={18}/><span>{query||'Search products'}</span></button><button className="m-tool" aria-haspopup="dialog" onClick={openFilters}><SlidersHorizontal size={18}/>Filters{activeCount>0&&<b className="m-filter-count" aria-label={activeCount+' active filters'}>{activeCount}</b>}</button><button className="m-tool" aria-haspopup="dialog" onClick={()=>setSheet('sort')}><ArrowDownUp size={18}/>Sort</button></div></div>
     <div style={{display:'flex',gap:7,overflowX:'auto',padding:'12px 0'}}>{['All',...cats.map(c=>c.name)].map((name,i)=>{const cat=cats[i-1];const active=i===0?!category:category===cat?.id;return <button key={name} className={`m-chip ${active?'active':''}`} onClick={()=>{const p=new URLSearchParams(params);p.delete('page');if(!cat){p.delete('category');p.delete('subcategory')}else{p.set('category',cat.id);p.delete('subcategory')}if(pathCategory)navigate('/shop?'+p);else setParams(p)}}>{name}</button>})}</div>
     {(query||brand.length>0||params.has('deal')||params.has('inStock')||params.has('minPrice')||params.has('maxPrice'))&&<div style={{display:'flex',gap:7,overflowX:'auto',marginBottom:10}}>{query&&<button className="m-chip" onClick={()=>update('q',null)}>{query} ×</button>}{brand.map(b=><button className="m-chip" key={b} onClick={()=>update('brand',brand.filter(x=>x!==b).join(',')||null)}>{brands.find(x=>x.id===b)?.name||b} ×</button>)}{params.has('deal')&&<button className="m-chip" onClick={()=>update('deal',null)}>Deals ×</button>}{params.has('inStock')&&<button className="m-chip" onClick={()=>update('inStock',null)}>In stock ×</button>}{(params.has('minPrice')||params.has('maxPrice'))&&<button className="m-chip" onClick={()=>{const p=new URLSearchParams(params);p.delete('page');p.delete('minPrice');p.delete('maxPrice');setParams(p)}}>Price range ×</button>}</div>}
     <p className="m-subtitle" style={{fontSize:14}}>{result.data?.total ?? 0} products</p>{result.error || result.loading ? <CatalogStatus {...result} /> : filtered.length?<div className="m-grid">{filtered.map(p=><ProductTile key={p.id} product={p}/>)}</div>:<div className="m-card" style={{padding:22,textAlign:'center'}}>No products found. Adjust your filters.</div>}
     {result.data && <PageLinks {...result.data} />}
     {sheet==='search'&&<Sheet title="Search products" onClose={close}><MobileSearchInline initial={query} onSearch={q=>{update('q',q||null);close()}}/></Sheet>}
-    {sheet==='filters'&&<Sheet title="Filters" onClose={close} footer={<button className="m-button" style={{width:'100%'}} onClick={applyFilters}>Show results</button>}><div className="m-filter-group"><h3>Brands in featured-sorted selection</h3>{brands.map(b=><label className="m-check-row" key={b.id}><span>{b.name}</span><input type="checkbox" checked={draftBrand.includes(b.id)} onChange={()=>setDraftBrand(old=>old.includes(b.id)?old.filter(x=>x!==b.id):[...old,b.id])}/></label>)}<h3>Price range</h3><div className="m-two-inputs"><label>Minimum<input className="m-input" type="number" value={draftMin} onChange={e=>setDraftMin(Math.max(priceBounds[0],Number(e.target.value)))}/></label><label>Maximum<input className="m-input" type="number" value={draftMax} onChange={e=>setDraftMax(Math.min(priceBounds[1],Number(e.target.value)))}/></label></div><label className="m-check-row"><span>In stock</span><input type="checkbox" checked={draftStock} onChange={e=>setDraftStock(e.target.checked)}/></label><label className="m-check-row"><span>Deals only</span><input type="checkbox" checked={draftDeal} onChange={e=>setDraftDeal(e.target.checked)}/></label></div></Sheet>}
+    {sheet==='filters'&&<Sheet title="Filters" onClose={close} footer={<button className="m-button" style={{width:'100%'}} disabled={draftMin>draftMax} onClick={applyFilters}>Show results</button>}><div className="m-filter-group"><h3>Brands in featured-sorted selection</h3>{brands.map(b=><label className="m-check-row" key={b.id}><span>{b.name}</span><input type="checkbox" checked={draftBrand.includes(b.id)} onChange={()=>setDraftBrand(old=>old.includes(b.id)?old.filter(x=>x!==b.id):[...old,b.id])}/></label>)}<h3>Price range</h3>{draftMin>draftMax && <p role="alert" id="mobile-price-error">Minimum price must be at most the maximum.</p>}<div className="m-two-inputs"><label>Minimum<input className="m-input" type="number" inputMode="decimal" aria-invalid={draftMin>draftMax} aria-describedby={draftMin>draftMax ? 'mobile-price-error' : undefined} value={draftMin} onChange={e=>setDraftMin(Math.max(priceBounds[0],Number(e.target.value)))}/></label><label>Maximum<input className="m-input" type="number" inputMode="decimal" aria-invalid={draftMin>draftMax} aria-describedby={draftMin>draftMax ? 'mobile-price-error' : undefined} value={draftMax} onChange={e=>setDraftMax(Math.min(priceBounds[1],Number(e.target.value)))}/></label></div><label className="m-check-row"><span>In stock</span><input type="checkbox" checked={draftStock} onChange={e=>setDraftStock(e.target.checked)}/></label><label className="m-check-row"><span>Deals only</span><input type="checkbox" checked={draftDeal} onChange={e=>setDraftDeal(e.target.checked)}/></label></div></Sheet>}
     {sheet==='sort'&&<Sheet title="Sort by" onClose={close}>{[['featured','Recommended'],['price-low','Price: low to high'],['price-high','Price: high to low'],['discount','Biggest discount'],['newest','Newest']].map(([v,l])=><button key={v} className="m-row" onClick={()=>{update('sort',v==='featured'?null:v);close()}}>{l}<span style={{marginLeft:'auto'}}>{sort===v?'✓':''}</span></button>)}</Sheet>}
   </div>;
 }
-function MobileSearchInline({initial,onSearch}:{initial:string;onSearch:(q:string)=>void}){const [q,setQ]=useState(initial);return <form onSubmit={e=>{e.preventDefault();onSearch(q)}}><input className="m-input" value={q} onChange={e=>setQ(e.target.value)} placeholder="Search the catalog"/><button className="m-button" style={{width:'100%',marginTop:14}}>Search</button></form>}
+function MobileSearchInline({initial,onSearch}:{initial:string;onSearch:(q:string)=>void}){const [q,setQ]=useState(initial);return <form onSubmit={e=>{e.preventDefault();onSearch(q)}}><input className="m-input" type="search" inputMode="search" aria-label="Catalogue search" value={q} onChange={e=>setQ(e.target.value)} placeholder="Search the catalog"/><button className="m-button" style={{width:'100%',marginTop:14}}>Search</button></form>}
 
 function ProductPage(){
-  const {slug}=useParams();const {products,loading,addToCart,wishlist,toggleWishlist,compareList,toggleCompare}=useStore();const result=useProduct(slug);const product=result.data;const [image,setImage]=useState(0);const [section,setSection]=useState<string|null>(null);const [expanded,setExpanded]=useState<string|null>(null);const [zoom,setZoom]=useState(false);const close=()=>{setSection(null);setZoom(false)};useSheetHistory(!!section||zoom,close);
+  const {slug}=useParams();const {products,loading,addToCart,wishlist,toggleWishlist,compareList,toggleCompare}=useStore();const result=useProduct(slug);const product=result.data;const [image,setImage]=useState(0);const [expanded,setExpanded]=useState<string|null>(null);const [zoom,setZoom]=useState(false);const close=()=>setZoom(false);
   if(result.loading || result.error)return <CatalogStatus {...result} />;
   if(!product)return <div className="m-page"><h1 className="m-title">Product unavailable</h1><Link to="/shop">Browse products</Link></div>;
   const images=product.images.length?product.images:[product.images[0]];const specs=extractSpecChips(product,'highlights');
@@ -146,43 +177,25 @@ function CartSwipeItem({item,onQuantity,onRemove,busy}:{busy:boolean;item:{produ
 
 function MobileWishlistPage(){const {products,wishlist,toggleWishlist,addToCart}=useStore();const saved=products.filter(p=>wishlist.includes(p.id));return <div className="m-page"><h1 className="m-title">Wishlist</h1><p className="m-subtitle">{saved.length} saved products · Saved only in this browser.</p>{saved.length?<div className="m-grid">{saved.map(p=><ProductTile key={p.id} product={p}/>)}</div>:<div className="m-empty"><Heart size={36}/><h2>No saved products yet</h2><p className="m-subtitle">Tap the heart on any product to save it here.</p><Link to="/shop" className="m-button">Browse products</Link></div>}</div>}
 
-function MobileComparePage(){const {products,compareList,toggleCompare,clearCompare}=useStore();const compared=compareList.map(id=>products.find(p=>p.id===id)).filter(Boolean) as Product[];return <div className="m-page"><div className="m-section-head"><h1 className="m-title">Compare</h1><button className="m-text-button" onClick={clearCompare}>Clear all</button></div>{!compared.length?<div className="m-empty"><GitCompareArrows size={34}/><h2>Nothing to compare yet</h2><Link className="m-button" to="/shop">Find products</Link></div>:<div className="m-compare-scroll"><div className="m-compare-row"><strong className="m-compare-label">Product</strong>{compared.map(p=><div className="m-compare-product" key={p.id}><button onClick={()=>toggleCompare(p.id)} aria-label="Remove"><X size={18}/></button><MobileProductImage src={p.images[0]} alt=""/><Link to={`/product/${p.slug}`}>{p.name}</Link></div>)}</div>{['Price','Brand','Category',...new Set(compared.flatMap(p=>p.attributes.map(a=>a.name)))].map(field=><div className="m-compare-row" key={field}><strong className="m-compare-label">{field}</strong>{compared.map(p=><span className="m-compare-value" key={p.id}>{field==='Price'?formatPrice(p.price):field==='Brand'?p.brandName:field==='Category'?p.categoryName:p.attributes.find(a=>a.name===field)?.value||'—'}</span>)}</div>)}</div>}</div>}
+function MobileComparePage(){const {products,compareList,toggleCompare,clearCompare}=useStore();const compared=compareList.map(id=>products.find(p=>p.id===id)).filter(Boolean) as Product[];return <div className="m-page"><div className="m-section-head"><h1 className="m-title">Compare</h1><button className="m-text-button" onClick={clearCompare}>Clear all</button></div><p className="m-subtitle">Your selection is saved in this browser.</p>{!compared.length?<div className="m-empty"><GitCompareArrows size={34}/><h2>Nothing to compare yet</h2><Link className="m-button" to="/shop">Find products</Link></div>:<div className="m-compare-scroll"><div className="m-compare-row"><strong className="m-compare-label">Product</strong>{compared.map(p=><div className="m-compare-product" key={p.id}><button onClick={()=>toggleCompare(p.id)} aria-label={`Remove ${p.name} from comparison`}><X size={18}/></button><MobileProductImage src={p.images[0]} alt=""/><Link to={`/product/${p.slug}`}>{p.name}</Link></div>)}</div>{['Price','Brand','Category',...new Set(compared.flatMap(p=>p.attributes.map(a=>a.name)))].map(field=><div className="m-compare-row" key={field}><strong className="m-compare-label">{field}</strong>{compared.map(p=><span className="m-compare-value" key={p.id}>{field==='Price'?formatPrice(p.price):field==='Brand'?p.brandName:field==='Category'?p.categoryName:p.attributes.find(a=>a.name===field)?.value||'—'}</span>)}</div>)}</div>}</div>}
 
 function MobileBrandsPage(){return <BrandsPage/>}
 
 function MobileBrandPage(){return <BrandPage/>}
 
-function Account(){const auth=useAuth();const [error,setError]=useState('');const navigate=useNavigate();const {theme,toggleTheme}=useStore();return <div className="m-page"><h1 className="m-title">Account</h1>{auth.user?<div className="m-user"><span>{auth.user.name.charAt(0).toUpperCase()}</span><div><strong>{auth.user.name}</strong><small>{auth.user.email}</small></div></div>:<div className="m-account-cta"><p>Sign in to see your orders and account details.</p><Link className="m-button" to="/login">Sign in</Link><Link className="m-outline-button" to="/register">Create account</Link></div>}<div className="m-list">{[{label:'Orders',to:'/account/orders',Icon:ReceiptText},{label:'Addresses (this browser)',to:'/account/addresses',Icon:MapPin},{label:'Wishlist',to:'/wishlist',Icon:Heart},{label:'Account details',to:'/account/details',Icon:UserRound},{label:'Demo product requests',to:'/account/requests',Icon:ReceiptText}].map(({label,to,Icon})=><Link className="m-row" to={to} key={to}><Icon size={21}/><span className="m-row-copy"><strong>{label}</strong></span><ChevronRight/></Link>)}<button className="m-row" onClick={toggleTheme}><span className="m-row-icon" style={{width:40,height:40}}>{theme==='dark'?'☀':'☾'}</span><span className="m-row-copy"><strong>Appearance</strong><small>{theme==='dark'?'Dark mode':'Light mode'}</small></span><ChevronRight/></button>{auth.user&&<button className="m-row" onClick={async()=>{try { await auth.logout(); navigate('/login'); } catch (failure) { setError(errorMessage(failure)); }}}><LogOut size={21}/><span className="m-row-copy"><strong>Logout</strong></span><ChevronRight/></button>}{error&&<p role="alert">{error}</p>}</div></div>}
+function Account(){const auth=useAuth();const [error,setError]=useState('');const navigate=useNavigate();const {theme,toggleTheme}=useStore();return <div className="m-page"><h1 className="m-title">Account</h1>{auth.user?<div className="m-user"><span>{auth.user.name.charAt(0).toUpperCase()}</span><div><strong>{auth.user.name}</strong><small>{auth.user.email}</small></div></div>:<div className="m-account-cta"><p>Sign in to see your orders and account details.</p><Link className="m-button" to="/login">Sign in</Link><Link className="m-outline-button" to="/register">Create account</Link></div>}<div className="m-list">{[{label:'Orders',to:'/account/orders',Icon:ReceiptText},{label:'Addresses (this browser)',to:'/account/addresses',Icon:MapPin},{label:'Wishlist',to:'/wishlist',Icon:Heart},{label:'Account details',to:'/account/details',Icon:UserRound},{label:'Demo product requests',to:'/account/requests',Icon:ReceiptText}].filter(({to})=>to!=='/account/addresses' || accountConfig.SHOW_ADDRESSES).map(({label,to,Icon})=><Link className="m-row" to={to} key={to}><Icon size={21}/><span className="m-row-copy"><strong>{label}</strong></span><ChevronRight/></Link>)}<button className="m-row" onClick={toggleTheme}><span className="m-row-icon" style={{width:40,height:40}}>{theme==='dark'?'☀':'☾'}</span><span className="m-row-copy"><strong>Appearance</strong><small>{theme==='dark'?'Dark mode':'Light mode'}</small></span><ChevronRight/></button>{auth.user&&<button className="m-row" onClick={async()=>{try { await auth.logout(); navigate('/login'); } catch (failure) { setError(errorMessage(failure)); }}}><LogOut size={21}/><span className="m-row-copy"><strong>Logout</strong></span><ChevronRight/></button>}{error&&<p role="alert">{error}</p>}</div></div>}
 
-function Auth({register=false}:{register?:boolean}) {
-  const auth = useAuth(), navigate = useNavigate(), location = useLocation();
-  const [params] = useSearchParams();
-  const returnTo = safeReturnTo(params.get('returnTo'));
-  const [email,setEmail] = useState(''), [password,setPassword] = useState(''), [name,setName] = useState(''), [error,setError] = useState('');
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    const values = { name, email, password };
-    const invalid = Object.values(register ? validateRegistration(values) : validateLogin(values))[0];
-    setError(invalid || '');
-    if (invalid) return;
-    try {
-      if (register) {
-        await auth.register(values);
-        setPassword('');
-        navigate('/login?returnTo=' + encodeURIComponent(returnTo), { replace: true, state: { registered: true } });
-      } else await auth.login(values);
-    } catch (failure) { setError(errorMessage(failure)); }
-  }
-  if (auth.initializing) return <AccountSkeleton />;
-  if (auth.error) return <AccountError message={auth.error} retry={auth.refresh} />;
-  if (auth.user && !auth.busy) return <Navigate to={returnTo} replace />;
-  return <div className="m-page m-auth"><Link className="m-back" to="/"><ArrowLeft/> Back to shop</Link><div className="m-auth-card"><span className="m-row-icon"><UserRound/></span><h1 className="m-title">{register?'Create your account':'Welcome back'}</h1><p className="m-subtitle">{register?'Save your favourites and track your orders.':'Sign in to manage your account.'}</p>{auth.notice && <p role="alert" className="m-error">{auth.notice}</p>}{!register && location.state?.registered && <p role="status">Account created. Sign in to continue.</p>}{!register && location.state?.passwordChanged && <p role="status">Password changed. Sign in again.</p>}<form onSubmit={submit}>{register&&<><input className="m-input" required placeholder="Full name" value={name} onChange={e=>setName(e.target.value)}/></>}<input className="m-input" type="email" required placeholder="Email address" value={email} onChange={e=>setEmail(e.target.value)}/><input className="m-input" type="password" required minLength={register ? 15 : 1} maxLength={128} autoComplete={register ? 'new-password' : 'current-password'} placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)}/>{error&&<p role="alert" className="m-error">{error}</p>}<button className="m-button" disabled={auth.busy}>{auth.busy?'Please wait…':register?'Create account':'Sign in'}</button></form><p className="m-auth-switch">{register?'Already have an account?':'New to CompShop?'} <Link to={(register?'/login':'/register')+'?returnTo='+encodeURIComponent(returnTo)}>{register?'Sign in':'Create account'}</Link></p></div></div>}
-
-function AdminMessage(){return <div className="m-page m-empty"><Monitor size={40}/><h1 className="m-title">Best viewed on desktop</h1><p className="m-subtitle">The store administration workspace is designed for a larger screen.</p></div>}
-function GenericAccount(){const {pathname}=useLocation();return <div className="m-page m-account-subpage"><Link className="m-back" to="/account"><ArrowLeft/> Account</Link><div className="account-ui">{pathname.includes('/orders/')?<AccountOrderDetail/>:pathname.endsWith('/orders')?<AccountOrders/>:pathname.endsWith('/addresses')?<AccountAddresses/>:pathname.endsWith('/details')?<AccountDetails/>:pathname.endsWith('/requests')?<AccountRequests/>:<AccountOrders/>}</div></div>}
+function MobileAccountLayout(){
+  const atIndex=useMatch({path:'/account',end:true});
+  if (atIndex) return <Account/>;
+  return <div className="m-page m-account-subpage">
+    <Link className="m-back" to="/account"><ArrowLeft aria-hidden="true"/> Account</Link>
+    <div className="account-ui"><Outlet/></div>
+  </div>;
+}
 
 export default function MobilePages({screen}:{screen:string}) {
-  const {pathname}=useLocation(); const parts=pathname.split('/').filter(Boolean);
-  switch(screen){case 'home':return <Home/>;case 'categories':return <Categories index/>;case 'category':return parts.length>2?<Listing pathCategory={parts[1]} pathSubcategory={parts[2]}/>:<Categories/>;case 'shop':return <Listing/>;case 'product':return <ProductPage/>;case 'cart':return <Cart/>;case 'wishlist':return <MobileWishlistPage/>;case 'compare':return <MobileComparePage/>;case 'brands':return <MobileBrandsPage/>;case 'brand':return <MobileBrandPage/>;case 'account':return pathname==='/account'?<Account/>:<GenericAccount/>;case 'login':return <Auth/>;case 'register':return <Auth register/>;case 'search':return <SearchPage/>;case 'admin':return <AdminMessage/>;default:return <Listing/>;}
+  const { pathname }=useLocation(); const parts=pathname.split('/').filter(Boolean);
+  switch(screen){case 'home':return <Home/>;case 'categories':return <Categories index/>;case 'category':return parts.length>2?<Listing pathCategory={parts[1]} pathSubcategory={parts[2]}/>:<Categories/>;case 'shop':return <ShopPage/>;case 'product':return <ProductPage/>;case 'cart':return <Cart/>;case 'wishlist':return <MobileWishlistPage/>;case 'compare':return <MobileComparePage/>;case 'brands':return <MobileBrandsPage/>;case 'brand':return <MobileBrandPage/>;case 'account':return <MobileAccountLayout/>;case 'login':return <AuthScreen key='login' mobile/>;case 'register':return <AuthScreen key='register' mobile register/>;case 'search':return <SearchPage/>;default:return <Listing/>;}
 }
 

@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Home, LayoutGrid, ShoppingCart, Heart, UserRound, Search, GitCompareArrows, Gamepad2, Moon, Sun } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useAuth } from '../../features/account/useAuth';
+import { RouteContent } from './RouteContent';
 import './mobile-store.css';
 
 const tabs = [
@@ -29,7 +30,7 @@ export const MobileStoreShell: React.FC = () => {
       <button type="button" className="mobile-compare" onClick={toggleTheme} aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}>{theme === 'light' ? <Moon size={20}/> : <Sun size={20}/>}</button>
       <Link to="/compare" className="mobile-compare" aria-label={`Compare, ${compareList.length} selected`}><GitCompareArrows size={20}/>{compareList.length > 0 && <b>{compareList.length}</b>}</Link>
     </header>}
-    <main className={`mobile-main ${immersive ? 'mobile-main-immersive' : ''}`}><Outlet /></main>
+    <main className={`mobile-main ${immersive ? 'mobile-main-immersive' : ''}`}><RouteContent><Outlet /></RouteContent></main>
     {!immersive && !searchMode && <nav className="mobile-bottom-nav" aria-label="Primary navigation">{tabs.map(({to,label,Icon,end}) => {
       const active = end ? activePath === to : activePath === to || activePath.startsWith(`${to}/`);
       return <Link key={to} to={to} aria-current={active ? 'page' : undefined} className={`mobile-tab ${active ? 'is-active' : ''}`}><span className="mobile-tab-icon"><Icon size={21} strokeWidth={active ? 2.5 : 2}/>{to === '/cart' && cartCount > 0 && <b className="mobile-badge">{cartCount > 99 ? '99+' : cartCount}</b>}</span><span>{label}</span></Link>;

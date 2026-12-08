@@ -69,10 +69,12 @@ function useServerCart() {
   }, [scope, auth.initializing, viewingCart]);
   return { ...(current?.data ?? empty), loading: auth.initializing || !!owner && (!current || !!current.loading),
     error: current?.error, refresh, signedIn: !!owner,
-    addToCart: async (p: Product, quantity = 1) => {
+    addToCart: async (p: Product, quantity = 1, { openCart = true } = {}) => {
       const ok = await run('POST', p.id, quantity);
-      if (ok && window.matchMedia('(max-width: 767px)').matches) navigate('/cart');
-      else if (ok) setIsCartOpen(true);
+      if (ok && openCart) {
+        if (window.matchMedia('(max-width: 767px)').matches) navigate('/cart');
+        else setIsCartOpen(true);
+      }
       return ok;
     },
     updateCartQuantity: (id: string, n: number) => n <= 0 ? run('DELETE', id) : run('PATCH', id, n),

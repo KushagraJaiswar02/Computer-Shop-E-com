@@ -33,7 +33,7 @@ export const ShopHeader: React.FC<ShopHeaderProps> = ({
       </nav>
 
       {/* Compact Row: "Catalog" + count on left, Mobile Filters button + Sort on right */}
-      <div className="flex items-center justify-between gap-3 pb-3 border-b border-border dark:border-border">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border dark:border-border">
         <div className="flex items-baseline gap-2 min-w-0">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-main dark:text-main">
             Catalog
@@ -71,7 +71,7 @@ export const ShopHeader: React.FC<ShopHeaderProps> = ({
               onChange={(e) => onSortChange(e.target.value)}
               className="min-h-10 px-2.5 py-1.5 rounded-lg bg-surface dark:bg-surface border border-border dark:border-border text-main dark:text-main text-xs font-medium focus:outline-none focus:ring-1 focus:ring-focus shadow-xs"
             >
-              <option value="featured">Featured First</option>
+              <option value="featured">Recommended</option>
               <option value="price-asc">Price: Low to High</option>
               <option value="price-desc">Price: High to Low</option>
               <option value="newest">Newest Releases</option>

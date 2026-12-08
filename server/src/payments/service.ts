@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { MongoServerError, type Db } from 'mongodb';
+import { MongoServerError, type ClientSession, type Db } from 'mongodb';
 import { ApiError } from '../auth/service.js';
 import type { Orders } from '../orders/service.js';
 import type { createRazorpayService, PaymentEvent, RefundEvent } from './razorpay.js';
@@ -12,6 +12,8 @@ type Event = PaymentEvent | RefundEvent;
 type Receipt = { _id:string; digest:string; event:Event; status:'pending'|'done'|'retry'; createdAt:Date; updatedAt:Date; tries:number };
 const duplicate = (e:unknown) => e instanceof MongoServerError && e.code === 11000;
 const retry = () => new ApiError(503,'Payment is being reconciled. Refresh the order and retry.');
+const paymentCheckLimit = 10;
+const refundSendLimit = 10;
 export class Payments {
   private bindings;
   private attempts;
@@ -23,22 +25,43 @@ export class Payments {
     this.receipts = db.collection<Receipt>('razorpayEvents');
     this.refunds = db.collection<Refund>('razorpayRefunds');
   }
-  async start(id:string, owner:string) {
-    const order = await this.orders.detail(id,owner);
-    if (order.status !== 'awaiting_payment' || order.totalMinor < 1) throw new ApiError(409,'Order is not payable');
-    const now = new Date();
-    let row = await this.bindings.findOne({_id:id,customerId:owner});
-    let acquired = false, recover = false;
-    if (!row) {
+  private transaction<T>(run:(session:ClientSession)=>Promise<T>) {
+    return this.db.client.withSession(session=>session.withTransaction(()=>run(session), {
+      readPreference:'primary',readConcern:{level:'snapshot'},writeConcern:{w:'majority',journal:true},timeoutMS:10000,
+    }));
+  }
+  private async fencePayableOrder(id:string, owner:string, session:ClientSession) {
+    const rows = this.db.collection<Order>('orders');
+    const order = await rows.findOneAndUpdate({_id:id,customerId:owner,status:'awaiting_payment',
+      'reservation.state':'active',totalMinor:{$gt:0},$expr:{$gt:['$reservation.expiresAt','$$NOW']}},
+    {$inc:{paymentLaunchRevision:1}},{session,returnDocument:'after'});
+    if (order) return order;
+    if (!await rows.findOne({_id:id,customerId:owner},{session})) throw new ApiError(404,'Order not found');
+    throw new ApiError(409,'Order is not payable');
+  }
+  async start(id:string, owner:string, operationId:string) {
+    const {row,acquired} = await this.transaction(async session=>{
+      const order = await this.fencePayableOrder(id,owner,session);
+      const existing = await this.bindings.findOne({_id:id},{session});
+      if (existing) {
+        if (existing.customerId!==owner || existing.amountMinor!==order.totalMinor ||
+            existing.currency!==order.currency || !existing.launchId || existing.operationId!==operationId)
+          throw new ApiError(409,'A payment window was already requested. Check the order status.');
+        return {row:existing,acquired:false};
+      }
+      const now = new Date();
       const fresh:Binding = {_id:id,customerId:owner,provider:'razorpay-test',amountMinor:order.totalMinor,currency:'INR',
-        createdAt:now,updatedAt:now,leaseUntil:new Date(+now+30000),nextPaymentCheck:new Date(+now+30000)};
-      try { await this.bindings.insertOne(fresh); row=fresh; acquired=true; }
-      catch(e) { if (!duplicate(e)) throw e; row=await this.bindings.findOne({_id:id,customerId:owner}); }
-    }
-    if (!row) throw retry();
+        launchId:randomUUID(),operationId,createdAt:now,updatedAt:now,
+        leaseUntil:new Date(+now+30000),nextPaymentCheck:new Date(+now+30000)};
+      await this.bindings.insertOne(fresh,{session});
+      return {row:fresh,acquired:true};
+    });
+    const now = new Date();
+    let recover = false;
     let providerOrderId = row.providerOrderId;
     if (!providerOrderId) {
       if (!acquired) {
+        if ((row.paymentCheckCount ?? 0) >= paymentCheckLimit) throw retry();
         const claim = await this.bindings.updateOne({_id:id,providerOrderId:{$exists:false},leaseUntil:{$lte:now}},
           {$set:{leaseUntil:new Date(+now+30000),updatedAt:now}});
         if (!claim.modifiedCount) throw retry();
@@ -53,8 +76,12 @@ export class Payments {
         if (stored?.providerOrderId !== providerOrderId) throw retry();
       } catch { throw retry(); }
     }
-    if ((await this.orders.detail(id,owner)).status !== 'awaiting_payment') throw new ApiError(409,'Order is no longer payable');
-    await this.bindings.updateOne({_id:id,nextPaymentCheck:{$exists:false}},{$set:{nextPaymentCheck:new Date(Date.now()+30000)}});
+    await this.transaction(async session=>{
+      await this.fencePayableOrder(id,owner,session);
+      const current = await this.bindings.findOne({_id:id,launchId:row.launchId,providerOrderId},{session});
+      if (!current) throw retry();
+      if (!current.issuedAt) await this.bindings.updateOne({_id:id},{$set:{issuedAt:new Date()}},{session});
+    });
     return {key:this.key,order_id:providerOrderId,amount:row.amountMinor,currency:row.currency};
   }
   async verify(id:string,owner:string,input:{razorpay_order_id:string;razorpay_payment_id:string;razorpay_signature:string}) {
@@ -73,7 +100,8 @@ export class Payments {
   private async observe(row:Binding,id:string,status:Attempt['providerStatus'],code?:string) {
     const now = new Date();
     const fresh:Attempt = {_id:id,internalPaymentId:randomUUID(),shopOrderId:row._id,providerOrderId:row.providerOrderId!,amountMinor:row.amountMinor,
-      currency:'INR',providerStatus:status,status:status === 'failed' ? 'failed':'processing',createdAt:now,updatedAt:now};
+      ...(row.launchId && {launchId:row.launchId}),currency:'INR',providerStatus:status,
+      status:status === 'failed' ? 'failed':'processing',createdAt:now,updatedAt:now};
     if (code && /^[A-Z0-9_]{1,64}$/.test(code)) fresh.failureCode=code;
     try { await this.attempts.insertOne(fresh); } catch(e) { if (!duplicate(e)) throw e; }
     const prior = await this.attempts.findOne({_id:id});
@@ -83,8 +111,10 @@ export class Payments {
       await this.attempts.updateOne({_id:id,status:{$in:['failed','processing']}},{$set:{providerStatus:status,status:'processing',updatedAt:now}});
       await this.settle({...fresh,providerStatus:'captured'});
     } else if (status === 'failed') {
-      await this.attempts.updateOne({_id:id,providerStatus:{$ne:'captured'}},{$set:{status:'failed',providerStatus:status,
+      await this.attempts.updateOne({_id:id,providerStatus:'failed'},{$set:{status:'failed',providerStatus:status,
         ...(fresh.failureCode && {failureCode:fresh.failureCode}),updatedAt:now}});
+    } else {
+      await this.attempts.updateOne({_id:id,providerStatus:'failed'},{$set:{status:'processing',providerStatus:'authorized',updatedAt:now}});
     }
   }
   private async settle(p:Attempt) {
@@ -130,6 +160,9 @@ export class Payments {
           if (attempt) {
             const now=new Date();
             await this.db.client.withSession(session=>session.withTransaction(async()=>{
+              const order=await this.db.collection<Order>('orders').findOne({_id:attempt.shopOrderId},{session});
+              if (!order || !['expired','cancelled'].includes(order.status)) throw retry();
+              await validateRefundEligibility(this.db,order,attempt._id,event.amountMinor,session);
               const result=await this.refunds.updateOne({_id:attempt.shopOrderId},{$setOnInsert:{paymentId:attempt._id,
                 amount:event.amountMinor,status:'pending',providerRefundId:event.refundId,createdAt:now,updatedAt:now,nextAttempt:now}},
                 {upsert:true,session});
@@ -165,7 +198,12 @@ export class Payments {
       throw new ApiError(409,'Refund requires reconciliation');
     await this.db.client.withSession(session=>session.withTransaction(async()=>{
       const current=await this.refunds.findOne({_id:job._id},{session});
-      if (!current || (current.providerRefundId && current.providerRefundId!==id)) throw new ApiError(409,'Refund requires reconciliation');
+      if (!current || current.paymentId!==paymentId || current.amount!==amount ||
+          (current.providerRefundId && current.providerRefundId!==id)) throw new ApiError(409,'Refund requires reconciliation');
+      const order=await this.db.collection<Order>('orders').findOne({_id:current._id},{session});
+      if (!order || !['expired','cancelled','returned'].includes(order.status)) throw retry();
+      const attempt=await validateRefundEligibility(this.db,order,paymentId,amount,session);
+      if (order.paymentReference!==paymentId && attempt.status!=='reconciliation') throw retry();
       const now=new Date();
       const result=await this.refunds.updateOne({_id:job._id,$or:[{providerRefundId:id},{providerRefundId:{$exists:false}}],
         status:{$in:status==='processed'?['requested','pending','failed']:['requested','pending']}},
@@ -184,8 +222,8 @@ export class Payments {
       if(!claim.modifiedCount)continue;
       try {
         const providerOrderId=await this.gateway.recoverOrder(binding._id,binding.amountMinor);
-        await this.bindings.updateOne({_id:binding._id,providerOrderId:{$exists:false},nextPaymentCheck:lease},{$set:{...(providerOrderId&&{providerOrderId}),paymentCheckOutcome:providerOrderId?'checked':'unresolved',nextPaymentCheck:new Date(Date.now()+60000)}});
-      } catch {await this.bindings.updateOne({_id:binding._id,providerOrderId:{$exists:false},nextPaymentCheck:lease},{$set:{paymentCheckOutcome:'error',nextPaymentCheck:new Date(Date.now()+300000)}});}
+        await this.finishPaymentCheck(binding,lease,providerOrderId?'checked':'unresolved',60000,providerOrderId ?? undefined);
+      } catch {await this.finishPaymentCheck(binding,lease,'error',300000);}
     }
     const bindings=await this.bindings.find({providerOrderId:{$exists:true},nextPaymentCheck:{$lte:now}}).sort({nextPaymentCheck:1,_id:1}).limit(20).toArray();
     for(const binding of bindings) {
@@ -199,13 +237,16 @@ export class Payments {
         else {
           for(const p of observed) if(p.status==='captured'||p.status==='authorized'||p.status==='failed')
             await this.observe(binding,p.id,p.status,p.error_code??undefined);
-          outcome=observed.some(p=>p.status==='refunded')?'mismatch':observed.length?'checked':'unresolved';
+          outcome=observed.some(p=>p.status==='refunded')?'mismatch':
+            observed.some(p=>p.status==='captured')?'checked':'unresolved';
         }
       } catch {outcome='error';}
       const minutes=Math.min(360,Math.max(1,2**Math.min(binding.paymentCheckCount??0,8)));
-      await this.bindings.updateOne({_id:binding._id,nextPaymentCheck:lease},{$set:{paymentCheckOutcome:outcome,nextPaymentCheck:new Date(Date.now()+minutes*60000)}});
+      await this.finishPaymentCheck(binding,lease,outcome,minutes*60000);
     }
-    const jobs=await this.refunds.find({status:{$in:['requested','pending']},nextAttempt:{$lte:now}}).sort({nextAttempt:1}).limit(20).toArray();
+    const jobs=await this.refunds.find({status:{$in:['requested','pending']},nextAttempt:{$lte:now},$or:[
+      {providerRefundId:{$exists:true}},{sendAttempts:{$exists:false}},{sendAttempts:{$lt:refundSendLimit}},
+    ]}).sort({nextAttempt:1}).limit(20).toArray();
     for (const job of jobs) {
       const claim=await this.refunds.updateOne({_id:job._id,nextAttempt:job.nextAttempt,status:job.status},
         {$set:{nextAttempt:new Date(+now+60000)},$inc:{sendAttempts:1}});
@@ -217,9 +258,10 @@ export class Payments {
         const attempt=await validateRefundEligibility(this.db,order,job.paymentId,job.amount);
         if(order.paymentReference!==job.paymentId && !(job.providerRefundId && attempt.status==='reconciliation' && ['expired','cancelled'].includes(order.status)))
           throw new ApiError(409,'Refund requires payment reconciliation');
-        const r=job.providerRefundId ? await this.gateway.fetchRefund(job.providerRefundId) :
-          await this.gateway.refund(job._id,job.paymentId,job.amount);
-        await this.applyRefund(job,r.id,r.payment_id,r.amount, job.providerRefundId ? r.status : 'pending');
+        const existing=job.providerRefundId ? await this.gateway.fetchRefund(job.providerRefundId) :
+          await this.gateway.findRefundForPayment(job.paymentId,job._id,job.amount);
+        const r=existing ?? await this.gateway.refund(job._id,job.paymentId,job.amount);
+        await this.applyRefund(job,r.id,r.payment_id,r.amount,existing ? r.status : 'pending');
       } catch {
         await this.refunds.updateOne({_id:job._id,status:{$in:['requested','pending']}},{$set:{lastFailureAt:new Date()}});
         console.warn('Razorpay refund reconciliation deferred');
@@ -227,20 +269,19 @@ export class Payments {
     }
     for (const p of await this.attempts.find({status:'processing',providerStatus:'captured'}).sort({updatedAt:1}).limit(20).toArray())
       await this.settle(p);
-    const waiting = await this.attempts.find({providerStatus:'authorized',status:'processing',
-      updatedAt:{$lt:new Date(+now-30000)}}).sort({updatedAt:1}).limit(20).toArray();
-    for (const attempt of waiting) {
-      await this.attempts.updateOne({_id:attempt._id,providerStatus:'authorized'},{$set:{updatedAt:now}});
-      try {
-        const p=await this.gateway.fetchPayment(attempt._id);
-        const row=await this.bindings.findOne({_id:attempt.shopOrderId,providerOrderId:p.order_id});
-        if (p.id===attempt._id && row && p.amount===row.amountMinor && p.currency===row.currency && p.status!=='refunded')
-          await this.observe(row,p.id,p.status,p.error_code??undefined);
-      } catch { console.warn('Razorpay payment lookup deferred'); }
-    }
     for (const event of await this.receipts.find({status:{$ne:'done'}}).sort({updatedAt:1}).limit(20).toArray()) {
       try { await this.process(event); } catch { console.warn('Razorpay event reconciliation deferred'); }
     }
+  }
+  private async finishPaymentCheck(binding:Binding, lease:Date, outcome:NonNullable<Binding['paymentCheckOutcome']>,
+    delay:number, recoveredOrderId?:string) {
+    const stop = !recoveredOrderId && (outcome==='checked' || (binding.paymentCheckCount ?? 0)+1>=paymentCheckLimit);
+    await this.bindings.updateOne({_id:binding._id,nextPaymentCheck:lease,
+      providerOrderId:binding.providerOrderId ?? {$exists:false}},{
+      $set:{paymentCheckOutcome:outcome,...(recoveredOrderId && {providerOrderId:recoveredOrderId,paymentCheckCount:0}),
+        ...(!stop && {nextPaymentCheck:new Date(Date.now()+delay)})},
+      ...(stop && {$unset:{nextPaymentCheck:''}}),
+    });
   }
   async summary(id:string,admin:boolean) {
     if (!admin) return customerPaymentSummary(this.db,id,true);

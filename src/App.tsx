@@ -1,8 +1,9 @@
 import { CartProvider } from './features/cart/useCart';
 import { BrandDocumentTitle } from './components/layout/BrandDocumentTitle';
-import React from 'react';
+import React, { lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { StoreProvider } from './context/StoreContext';
+import { RouteContent } from './components/layout/RouteContent';
 import { ResponsivePage, ResponsiveStoreLayout } from './components/layout/ResponsiveStoreLayout';
 
 // Customer Pages
@@ -10,11 +11,8 @@ import { HomePage } from './pages/HomePage';
 import { ShopPage } from './pages/ShopPage';
 import { CategoryPage } from './pages/CategoryPage';
 import { BrandPage } from './pages/BrandPage';
-import { BrandsPage } from './pages/BrandsPage';
-import { ProductDetailPage } from './pages/ProductDetailPage';
 import { WishlistPage } from './pages/WishlistPage';
 import { CartPage } from './pages/CartPage';
-import { CheckoutPage } from './features/checkout/Checkout';
 import { ComparePage } from './pages/ComparePage';
 import { EnquiryPage } from './pages/EnquiryPage';
 import { AboutPage } from './pages/AboutPage';
@@ -34,27 +32,36 @@ import { AccountAddresses } from './features/account/AccountAddresses';
 import { accountConfig } from './config/account';
 
 
-// Admin Pages
-import { AdminGuard } from './pages/admin/AdminGuard';
-import { AdminArchivePage } from './pages/admin/AdminArchivePage';
-import { AdminHistoryPage } from './pages/admin/AdminHistoryPage';
-import { AdminLayout } from './pages/admin/AdminLayout';
-import { AdminDashboardOverview } from './pages/admin/AdminDashboardOverview';
-import { AdminHomepageBuilderPage } from './pages/admin/AdminHomepageBuilderPage';
-import { AdminProductsPage } from './pages/admin/AdminProductsPage';
-import { AdminInventoryPage, AdminInventoryDetailPage } from './pages/admin/AdminInventoryPage';
-import { AdminCategoriesBrandsPage } from './pages/admin/AdminCategoriesBrandsPage';
-import { AdminOrdersPage } from './pages/admin/AdminOrdersPage';
-import { AdminCustomersPage } from './pages/admin/AdminCustomersPage';
-import { AdminPaymentsPage, AdminRefundsPage, AdminPaymentExceptionsPage } from './pages/admin/AdminPaymentsPage';
-import { AdminEnquiriesPage } from './pages/admin/AdminEnquiriesPage';
-import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
-import { GamingPage } from './pages/GamingPage';
+function lazyPage<Key extends string>(load: () => Promise<Record<Key, React.ComponentType>>, name: Key) {
+  return lazy(async () => ({ default: (await load())[name] }));
+}
+const ProductDetailPage = lazyPage(() => import('./pages/ProductDetailPage'), 'ProductDetailPage');
+const CheckoutPage = lazyPage(() => import('./features/checkout/Checkout'), 'CheckoutPage');
+const AdminGuard = lazyPage(() => import('./pages/admin/AdminGuard'), 'AdminGuard');
+const AdminArchivePage = lazyPage(() => import('./pages/admin/AdminArchivePage'), 'AdminArchivePage');
+const AdminHistoryPage = lazyPage(() => import('./pages/admin/AdminHistoryPage'), 'AdminHistoryPage');
+const AdminLayout = lazyPage(() => import('./pages/admin/AdminLayout'), 'AdminLayout');
+const AdminDashboardOverview = lazyPage(() => import('./pages/admin/AdminDashboardOverview'), 'AdminDashboardOverview');
+const AdminHomepageBuilderPage = lazyPage(() => import('./pages/admin/AdminHomepageBuilderPage'), 'AdminHomepageBuilderPage');
+const AdminProductsPage = lazyPage(() => import('./pages/admin/AdminProductsPage'), 'AdminProductsPage');
+const AdminInventoryPage = lazyPage(() => import('./pages/admin/AdminInventoryPage'), 'AdminInventoryPage');
+const AdminInventoryDetailPage = lazyPage(() => import('./pages/admin/AdminInventoryPage'), 'AdminInventoryDetailPage');
+const AdminCategoriesBrandsPage = lazyPage(() => import('./pages/admin/AdminCategoriesBrandsPage'), 'AdminCategoriesBrandsPage');
+const AdminOrdersPage = lazyPage(() => import('./pages/admin/AdminOrdersPage'), 'AdminOrdersPage');
+const AdminCustomersPage = lazyPage(() => import('./pages/admin/AdminCustomersPage'), 'AdminCustomersPage');
+const AdminPaymentsPage = lazyPage(() => import('./pages/admin/AdminPaymentsPage'), 'AdminPaymentsPage');
+const AdminRefundsPage = lazyPage(() => import('./pages/admin/AdminPaymentsPage'), 'AdminRefundsPage');
+const AdminPaymentExceptionsPage = lazyPage(() => import('./pages/admin/AdminPaymentsPage'), 'AdminPaymentExceptionsPage');
+const AdminEnquiriesPage = lazyPage(() => import('./pages/admin/AdminEnquiriesPage'), 'AdminEnquiriesPage');
+const AdminSettingsPage = lazyPage(() => import('./pages/admin/AdminSettingsPage'), 'AdminSettingsPage');
+const GamingPage = lazyPage(() => import('./pages/GamingPage'), 'GamingPage');
+const BrandsPage = lazyPage(() => import('./pages/BrandsPage'), 'BrandsPage');
+
 
 export const App: React.FC = () => {
   return (
     <StoreProvider>
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <BrowserRouter>
         <AuthProvider><CartProvider>
           <BrandDocumentTitle />
           <Routes>
@@ -92,7 +99,7 @@ export const App: React.FC = () => {
                   <Route path="orders/:id" element={<AccountOrderDetail />} />
                   <Route path="requests" element={<AccountRequests />} />
                   {accountConfig.SHOW_ADDRESSES && <Route path="addresses" element={<AccountAddresses />} />}
-                  <Route path="*" element={<NotFoundPage />} />
+                  <Route path="*" element={<NotFoundPage account />} />
                 </Route>
               </Route>
               <Route path="*" element={<NotFoundPage />} />
@@ -103,7 +110,7 @@ export const App: React.FC = () => {
             <Route path="auth/register" element={<LegacyAuthRedirect to="/register" />} />
 
             {/* Admin Dashboard Routes */}
-            <Route element={<AdminGuard />}>
+            <Route element={<RouteContent loading="Loading admin…"><AdminGuard /></RouteContent>}>
             <Route path="admin" element={<AdminLayout />}>
               <Route index element={<AdminDashboardOverview />} />
               <Route path="homepage-builder" element={<AdminHomepageBuilderPage key="homepage" />} />
