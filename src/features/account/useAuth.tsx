@@ -11,6 +11,7 @@ import { applyAccountBasket } from './accountBasketBridge';
 
 interface AuthContextValue {
   user: AccountUser | null; initializing: boolean; busy: boolean; error: string; notice: string; basketError: string;
+  canAccessAdmin: boolean;
   services: AccountServices; refresh(): void;
   login(input: LoginInput): Promise<void>; register(input: RegisterInput): Promise<void>;
   logout(): Promise<void>; changePassword(input: PasswordInput): Promise<void>;
@@ -145,7 +146,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; services?: Acco
     }
     clearIdentity(); setBasketError(''); channel.current?.postMessage('changed');
   }
-  return <AuthContext.Provider value={{ user: error ? null : user, initializing, busy, error, notice, basketError, services, refresh,
+  const canAccessAdmin = !initializing && !error && user?.capabilities?.adminPanel === true;
+  return <AuthContext.Provider value={{ user: error ? null : user, initializing, busy, error, notice, basketError, canAccessAdmin, services, refresh,
     register: input => action(async () => { await services.auth.register(input); }),
     login: input => action(async ticket => {
       try { const next = await services.auth.login(input); channel.current?.postMessage('changed'); await accept(next, ticket, true); }

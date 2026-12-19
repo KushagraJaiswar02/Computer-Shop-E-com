@@ -26,7 +26,7 @@ import express, { type ErrorRequestHandler } from 'express';
 import { fileURLToPath } from 'node:url';
 import { extname } from 'node:path';
 import { authRouter } from './auth/routes.js';
-import { ApiError } from './auth/service.js';
+import { ApiError, canAccessAdmin } from './auth/service.js';
 import helmet from 'helmet';
 import { z } from 'zod';
 import type { Environment } from './config/env.js';
@@ -93,9 +93,10 @@ export async function createApp(env: Environment, connection: Connection, connec
   app.use('/api/auth', await authRouter(env, connection, options));
   const authenticate = requireAuth(env.SESSION_SECRET, options.name, options.cookie);
   app.use('/api/admin', authenticate, async (req, res, next) => {
-    if (req.user?.role !== 'admin') throw new ApiError(403, 'Administrator required');
+    const user = req.user;
+    if (!user || !canAccessAdmin(user)) throw new ApiError(403, 'Administrator required');
     if (!['GET', 'HEAD'].includes(req.method)) {
-      await limit(res, 'admin-write', req.user.id, 120, 300);
+      await limit(res, 'admin-write', user.id, 120, 300);
     }
     next();
   });

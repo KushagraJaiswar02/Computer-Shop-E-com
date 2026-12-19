@@ -3,6 +3,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Home, LayoutGrid, ShoppingCart, Heart, UserRound, Search, GitCompareArrows, Gamepad2, Moon, Sun } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useAuth } from '../../features/account/useAuth';
+import { HeaderAdminLink } from './header/HeaderActions';
 import { RouteContent } from './RouteContent';
 import './mobile-store.css';
 
@@ -27,6 +28,7 @@ export const MobileStoreShell: React.FC = () => {
     {!searchMode && <header className="mobile-topbar">
       <Link to="/" className="mobile-logo" aria-label="CompShop home"><span className="mobile-logo-mark">C</span><span>Comp<span>Shop</span></span></Link>
       <button type="button" className="mobile-search-pill" onClick={() => navigate('/search')}><Search size={19}/><span>Search laptops, GPUs...</span></button>
+      <HeaderAdminLink className="mobile-compare" />
       <button type="button" className="mobile-compare" onClick={toggleTheme} aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}>{theme === 'light' ? <Moon size={20}/> : <Sun size={20}/>}</button>
       <Link to="/compare" className="mobile-compare" aria-label={`Compare, ${compareList.length} selected`}><GitCompareArrows size={20}/>{compareList.length > 0 && <b>{compareList.length}</b>}</Link>
     </header>}

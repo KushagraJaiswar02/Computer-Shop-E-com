@@ -86,14 +86,19 @@ test('first administrator provisioning and admin authorization', liveOptions, as
   }
   const guest = client(), customerClient = client(), adminClient = client();
   assert.equal((await guest('/admin/products')).status, 401);
-  for (const [request, email] of [[customerClient, customer.email], [adminClient, admin.email]]) {
+  assert.equal((await guest('/auth/me')).status, 401);
+  for (const [request, email, capabilities] of [[customerClient, customer.email, undefined], [adminClient, admin.email, { adminPanel: true }]]) {
     await request('/auth/csrf', 'POST', {}, { 'X-CSRF-Bootstrap': '1' });
-    assert.equal((await request('/auth/login', 'POST', { email, password })).status, 200);
+    const login = await request('/auth/login', 'POST', { email, password });
+    assert.equal(login.status, 200);
+    assert.deepEqual(login.data.user.capabilities, capabilities);
+    assert.deepEqual((await request('/auth/me')).data.user.capabilities, capabilities);
   }
   assert.equal((await customerClient('/admin/products')).status, 403);
   assert.equal((await adminClient('/admin/products')).status, 200);
   assert.equal((await customerClient('/auth/register', 'POST', { ...customer, role: 'admin' })).status, 400);
   assert.equal((await customerClient('/auth/change-password', 'PATCH', { currentPassword: password, newPassword: password + '1', role: 'admin' })).status, 400);
   await User.updateOne({ _id: admin._id }, { $set: { role: 'customer' } });
+  assert.equal((await adminClient('/auth/me')).data.user.capabilities, undefined);
   assert.equal((await adminClient('/admin/products')).status, 403);
 });

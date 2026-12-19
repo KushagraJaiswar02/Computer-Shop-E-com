@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Heart, LayoutDashboard, LogIn, LogOut, Moon, Shield, ShoppingCart, Sun, UserPlus, UserRound, X } from 'lucide-react';
+import { Heart, LayoutDashboard, LogIn, LogOut, Moon, ShoppingCart, Sun, UserPlus, UserRound, X } from 'lucide-react';
 import { accountConfig } from '../../../config/account';
 import { useStore } from '../../../context/StoreContext';
 import { useAuth } from '../../../features/account/useAuth';
@@ -16,7 +16,7 @@ export const HeaderAccount: React.FC<{ className: string }> = ({ className }) =>
   const hoverOpened = useRef(false);
   const returnTo = safeReturnTo(location.pathname + location.search + location.hash);
   const items = auth.user
-    ? [{ to: '/account', label: 'Account dashboard', Icon: LayoutDashboard }, { to: '/wishlist', label: 'Wishlist', Icon: Heart }, { to: '/cart', label: 'Cart', Icon: ShoppingCart }, ...(auth.user.role === 'admin' ? [{ to: '/admin', label: 'Admin panel', Icon: Shield }] : [])]
+    ? [{ to: '/account', label: 'Account dashboard', Icon: LayoutDashboard }, { to: '/wishlist', label: 'Wishlist', Icon: Heart }, { to: '/cart', label: 'Cart', Icon: ShoppingCart }]
     : [{ to: `/login?returnTo=${encodeURIComponent(returnTo)}`, label: 'Log in', Icon: LogIn }, { to: `/register?returnTo=${encodeURIComponent(returnTo)}`, label: 'Create account', Icon: UserPlus }];
   useEffect(() => { setOpen(false); setError(''); }, [location.pathname, location.search, mobile, auth.user?.id]);
   useEffect(() => {

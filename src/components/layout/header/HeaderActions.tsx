@@ -1,7 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeftRight } from 'lucide-react';
+import { ArrowLeftRight, Shield } from 'lucide-react';
 import { useStore } from '../../../context/StoreContext';
+import { useAuth } from '../../../features/account/useAuth';
 import { HeaderAccount } from './HeaderAccount';
 
 const utilityClass = 'shop-icon-button relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-transparent text-muted transition-colors hover:border-border hover:bg-surface-soft hover:text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-main dark:hover:border-border dark:hover:bg-surface-elevated dark:hover:text-main';
@@ -17,4 +18,13 @@ export const HeaderCompare: React.FC = () => {
   );
 };
 
-export const HeaderActions = () => <HeaderAccount className={utilityClass} />;
+export const HeaderAdminLink = ({ className = `${utilityClass} shop-admin-link` }: { className?: string }) => {
+  const { canAccessAdmin } = useAuth();
+  if (!canAccessAdmin) return null;
+  return <Link to="/admin" className={className} aria-label="Admin panel" title="Admin panel">
+    <Shield size={20} aria-hidden="true" />
+    <span className="hidden text-sm font-semibold xl:inline">Admin</span>
+  </Link>;
+};
+
+export const HeaderActions = () => <><HeaderAdminLink /><HeaderAccount className={utilityClass} /></>;
