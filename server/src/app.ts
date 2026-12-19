@@ -37,14 +37,18 @@ const healthQuery = z.strictObject({});
 export async function createApp(env: Environment, connection: Connection, connect?:Parameters<typeof createRazorpayService>[2]) {
   const app = express();
   if (env.TRUST_PROXY || env.RENDER) app.set('trust proxy', env.TRUST_PROXY ?? 1);
-  app.use(helmet(env.RENDER ? { contentSecurityPolicy: { directives: {
-    imgSrc: ["'self'", 'data:', 'https:'],
-    ...(env.RAZORPAY_MODE ? {
-      scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
-      frameSrc: ['https://api.razorpay.com'],
-      connectSrc: ["'self'", 'https://api.razorpay.com'],
-    } : {}),
-  } } } : undefined));
+  app.use(helmet(env.RENDER ? {
+    // Checkout can open a cross-origin bank window from any SPA entry page.
+    ...(env.RAZORPAY_MODE ? { crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' } } : {}),
+    contentSecurityPolicy: { directives: {
+      imgSrc: ["'self'", 'data:', 'https:'],
+      ...(env.RAZORPAY_MODE ? {
+        scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
+        frameSrc: ['https://api.razorpay.com'],
+        connectSrc: ["'self'", 'https://api.razorpay.com'],
+      } : {}),
+    } },
+  } : undefined));
   if (env.NODE_ENV !== 'production') {
     app.use(cors({ origin: (origin, done) => done(null, !!origin && env.FRONTEND_ORIGINS.includes(origin)),
       credentials: true, exposedHeaders: ['Retry-After'] }));
