@@ -81,6 +81,26 @@ test('invalid URIs, origins, secrets, cookie options and ports are rejected', ()
     assert.throws(() => readEnvironment({ ...source, NODE_ENV: 'production', FRONTEND_ORIGINS: 'https://store.example.test',
       MONGODB_URI: 'mongodb://db.example.test/data?tls=true&' + flag + '=true' }), /MONGODB_URI/);
   }
+  for (const dbName of [
+    'compshop_dev', 'compshop-dev', 'compshop_test', 'compshop-test',
+    'dev_compshop', 'dev-compshop', 'test_compshop', 'test-compshop',
+    'test', 'dev', 'store_dev', 'store_test', 'admin', 'local', 'config',
+  ]) {
+    assert.throws(() => readEnvironment({
+      ...source,
+      NODE_ENV: 'production',
+      FRONTEND_ORIGINS: 'https://store.example.test',
+      MONGODB_URI: `mongodb://db.example.test/${dbName}?tls=true`,
+    }), /MONGODB_URI/);
+  }
+  for (const dbName of ['compshop', 'compshop_prod']) {
+    assert.equal(readEnvironment({
+      ...source,
+      NODE_ENV: 'production',
+      FRONTEND_ORIGINS: 'https://store.example.test',
+      MONGODB_URI: `mongodb://db.example.test/${dbName}?tls=true`,
+    }).NODE_ENV, 'production');
+  }
   assert.deepEqual(readEnvironment(source).FRONTEND_ORIGINS, ['https://store.example.test', 'https://admin.example.test']);
 });
 
@@ -94,7 +114,7 @@ test('session defaults and production cookie restrictions', async () => {
   assert.equal(local.saveUninitialized, false);
   assert.equal(local.resave, false);
   assert.deepEqual(local.cookie, { httpOnly: true, secure: false, path: '/', sameSite: 'lax', maxAge: 28800000 });
-  const prod = sessionOptions(readEnvironment({ ...source, FRONTEND_ORIGINS: 'https://store.example.test', NODE_ENV: 'production', SESSION_SAME_SITE: 'lax', SESSION_MAX_AGE_SECONDS: '900' }), store);
+  const prod = sessionOptions(readEnvironment({ ...source, FRONTEND_ORIGINS: 'https://store.example.test', MONGODB_URI: 'mongodb://127.0.0.1:27017/compshop?directConnection=true', NODE_ENV: 'production', SESSION_SAME_SITE: 'lax', SESSION_MAX_AGE_SECONDS: '900' }), store);
   assert.equal(prod.name, '__Host-compshop.sid');
   assert.deepEqual(prod.cookie, { httpOnly: true, secure: true, path: '/', sameSite: 'lax', maxAge: 900000 });
 });

@@ -21,8 +21,8 @@ export const ProductGrid: React.FC<ProductGridProps> = ({
 }) => {
   if (isLoading) {
     return (
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 min-[1700px]:grid-cols-5 gap-2 sm:gap-4">
-        {Array.from({ length: 8 }).map((_, index) => (
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-4">
+        {Array.from({ length: 10 }).map((_, index) => (
           <ProductCardSkeleton key={index} />
         ))}
       </div>
@@ -31,8 +31,13 @@ export const ProductGrid: React.FC<ProductGridProps> = ({
 
   return (
     <div>
-      <MotionList items={products} itemKey={productKey} entranceId="catalog" className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 min-[1700px]:grid-cols-5 gap-2 sm:gap-4">
-        {product => <ProductCard product={product} />}
+      <MotionList
+        items={products}
+        itemKey={productKey}
+        entranceId="catalog"
+        className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-4"
+      >
+        {(product) => <ProductCard product={product} />}
       </MotionList>
 
       {/* Load More Button */}

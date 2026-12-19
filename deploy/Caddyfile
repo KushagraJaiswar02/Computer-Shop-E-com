@@ -1,8 +1,11 @@
 {$SHOP_HOST} {
+	encode zstd gzip
+
 	@api path /api /api/*
 	handle @api {
 		reverse_proxy 127.0.0.1:3001
 	}
+
 	handle {
 		root * "{$SHOP_DIST}"
 		try_files {path} /index.html

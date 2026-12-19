@@ -42,6 +42,7 @@ export interface Product {
   shortDescription: string;
   description: string;
   images: string[];
+  media?: { url: string; alt?: string; mediaId?: string }[];
   attributes: TechnicalAttribute[];
   isFeatured?: boolean;
   isBestseller?: boolean;
@@ -84,9 +85,10 @@ export interface Brand {
   id: string;
   name: string;
   slug: string;
-  logoUrl?: string;
+  logoUrl?: string | null;
   description: string;
   seriesList: Series[];
+  productCount?: number;
 }
 
 export interface Review {

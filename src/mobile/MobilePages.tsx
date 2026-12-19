@@ -60,7 +60,8 @@ function Home() {
   const heroImage=activeSlide?.useCustomImage ? activeSlide.mobileImageUrl || activeSlide.imageUrl : defaultImage;
   const rail=(rows:Product[],loading:boolean,error:string|undefined,retry:()=>void)=>loading||error?<CatalogStatus error={error} retry={retry}/>:rows.length?<div className="m-rail">{rows.map(product=><ProductTile key={product.id} product={product}/>)}</div>:<p className="m-subtitle">No products available yet.</p>;
   const dealProducts=deals.data?.products??[];
-  const featuredProducts=(featured.data?.products??[]).filter(product=>product.isFeatured);
+  const featuredRows=(featured.data?.products??[]).filter(product=>product.isFeatured);
+  const featuredProducts=featuredRows.length?featuredRows:(featured.data?.products??[]);
   const onTouchStart=(event:React.TouchEvent<HTMLDivElement>)=>{event.currentTarget.dataset.startX=String(event.touches[0].clientX)};
   const onTouchEnd=(event:React.TouchEvent<HTMLDivElement>)=>{const start=Number(event.currentTarget.dataset.startX||0);const delta=event.changedTouches[0].clientX-start;if(Math.abs(delta)>40&&slides.length)setSlide(current=>(current+(delta<0?1:slides.length-1))%slides.length)};
   return <div className="m-page">

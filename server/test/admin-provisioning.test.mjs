@@ -21,6 +21,31 @@ test('CLI rejects production and unapproved database names before connecting', (
   }
 });
 
+test('production provisioning CLI rejects development mode, compshop_dev, and unconfirmed database names', () => {
+  const password = randomBytes(24).toString('hex');
+  const baseProd = {
+    ...process.env,
+    NODE_ENV: 'production',
+    MONGODB_URI: 'mongodb://127.0.0.1:1/compshop?directConnection=true',
+    SESSION_SECRET: randomBytes(32).toString('hex'),
+    FRONTEND_ORIGINS: 'https://store.example.test',
+    ADMIN_NAME: 'Prod Admin',
+    ADMIN_EMAIL: 'admin@example.test',
+    ADMIN_PASSWORD: password,
+  };
+  const cases = [
+    { ...baseProd, NODE_ENV: 'development', FRONTEND_ORIGINS: 'http://localhost:5173', ADMIN_CONFIRM_DATABASE: 'compshop' },
+    { ...baseProd, MONGODB_URI: 'mongodb://127.0.0.1:1/compshop_dev?directConnection=true', ADMIN_CONFIRM_DATABASE: 'compshop_dev' },
+    { ...baseProd, ADMIN_CONFIRM_DATABASE: 'wrong_db' },
+    { ...baseProd, ADMIN_CONFIRM_DATABASE: '' },
+  ];
+  for (const env of cases) {
+    const result = spawnSync(process.execPath, ['scripts/provision-production-admin.mjs'], { cwd: process.cwd(), env, encoding: 'utf8', timeout: 5000 });
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stdout + result.stderr, new RegExp(password));
+  }
+});
+
 test('first administrator provisioning and admin authorization', liveOptions, async t => {
   const { env, connection } = await liveDatabase(t);
   const password = randomBytes(24).toString('hex');

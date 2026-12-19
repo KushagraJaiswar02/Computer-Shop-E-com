@@ -13,6 +13,33 @@ const nonEmpty = (value: object) => Object.keys(value).length > 0;
 export const maxStock = 1_000_000;
 const money = z.int().min(0).max(10_000_000_000);
 
+export const mediaItem = z.strictObject({
+  url: image,
+  alt: z.string().trim().max(200).default(''),
+  mediaId: z.uuid().optional(),
+});
+
+export const seriesItem = z.strictObject({
+  id: slug,
+  name,
+  description: z.string().trim().max(1000).optional(),
+});
+
+export const createBrand = z.strictObject({
+  slug,
+  name,
+  description: description.default(''),
+  logoUrl: image.nullable().default(null),
+  seriesList: z.array(seriesItem).max(64).default([]),
+});
+
+export const editBrand = z.strictObject({
+  name,
+  description,
+  logoUrl: image.nullable(),
+  seriesList: z.array(seriesItem).max(64),
+}).partial().refine(nonEmpty);
+
 const categoryFields = z.strictObject({
   name, description: description.default(''), image: image.optional(), iconName: name.optional(),
   featuredTechSpecs: z.array(name).max(32).default([]), order: z.int().min(0).max(10000).default(0),
@@ -29,6 +56,7 @@ const productFields = z.strictObject({
   priceMinor: money, originalPriceMinor: money.nullable(),
   shortDescription: z.string().trim().max(2000), description,
   images: z.array(image).max(12),
+  media: z.array(mediaItem).max(12).optional(),
   attributes: z.array(z.strictObject({ name, value: name, group: name.optional() })).max(80),
   warrantyMonths: z.int().min(0).max(240), isFeatured: z.boolean(), allowBackorder: z.boolean(),
 });
@@ -74,6 +102,8 @@ export const adminListing = z.strictObject({ ...listingFields,
 }).refine(validPriceRange);
 export const inventoryHistoryQuery = z.strictObject({ page: pageNumber.default(1), limit: pageNumber.pipe(z.number().max(100)).default(20) });
 export type CategoryInput = z.infer<typeof createCategory>;
+export type BrandInput = z.infer<typeof createBrand>;
+export type BrandPatch = z.infer<typeof editBrand>;
 export type ProductInput = z.infer<typeof createProduct>;
 export type Listing = z.infer<typeof adminListing>;
 export type Adjustment = z.infer<typeof stockAdjustment>;

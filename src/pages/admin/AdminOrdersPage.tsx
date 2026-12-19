@@ -1,9 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Search, ShoppingBag } from 'lucide-react';
 import { api } from '../../services/api';
 import { amount, cancellationMessage, useLoad } from '../../features/checkout/Orders';
 import { providerPaymentLabel, refundLabel } from '../../features/checkout/paymentLabels';
-import { AdminButton, AdminModal, Badge, Field, PageHeading, Panel } from './AdminUi';
+import {
+  AdminButton,
+  AdminModal,
+  EmptyState,
+  Field,
+  LoadingSkeleton,
+  PageHeading,
+  PaginationBar,
+  Panel,
+  StatusBadge,
+  type StatusTone,
+} from './AdminUi';
+
+const statusTone = (status: string): StatusTone => {
+  if (['delivered', 'confirmed', 'paid', 'cash_collected'].includes(status)) return 'success';
+  if (['processing', 'shipped'].includes(status)) return 'info';
+  if (['awaiting_payment', 'pending'].includes(status)) return 'warning';
+  if (['cancelled', 'expired', 'failed'].includes(status)) return 'danger';
+  return 'neutral';
+};
 
 type Line = {productId:string;sku:string;name:string;quantity:number;unitPriceMinor:number;lineTotalMinor:number};
 type Order = {id:string;customerId:string;customerEmail:string|null;status:string;paymentMethod:string;paymentStatus:string;currency:string;
@@ -50,7 +70,7 @@ function Detail({id,close,changed}:{id:string;close:()=>void;changed:()=>void}) 
   return <AdminModal title={`Order ${id}`} onClose={()=>{if(!busy)close();}} wide>
     {error && <p role="alert">{data && 'Showing the last confirmed order details. '}{error} <AdminButton onClick={reload}>Retry</AdminButton></p>}{!data && !error && <p role="status">Loading order…</p>}
     {data && refreshing && <p role="status">Refreshing order…</p>}
-    {order && <div className="au-stack"><div className="au-actions"><Badge>Order {label(order.status)}</Badge><Badge>Payment {label(order.paymentStatus)}</Badge><AdminButton onClick={reload} disabled={busy}>Refresh</AdminButton></div>
+    {order && <div className="au-stack"><div className="au-actions"><StatusBadge tone={statusTone(order.status)} dot>Order {label(order.status)}</StatusBadge><StatusBadge tone={statusTone(order.paymentStatus)}>Payment {label(order.paymentStatus)}</StatusBadge><AdminButton size="sm" onClick={reload} disabled={busy}>Refresh</AdminButton></div>
       {failure && <p role="alert">{failure}</p>}{notice && <p role="status">{notice}</p>}
       <Panel title="Customer and delivery"><p>{order.shippingAddress.fullName} · {data.customer.email ?? 'Email unavailable'} · Customer {data.customer.id}</p>
         <p>{order.shippingAddress.street}, {order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.postalCode} · {order.shippingAddress.phone}</p></Panel>
@@ -88,17 +108,170 @@ export function AdminOrdersPage() {
   const {data,error,reload}=useLoad<{orders:Order[];total:number}>(`/api/admin/orders?${queryParams}`);
   const selected=params.get('order');
   function select(id?:string) {const next=new URLSearchParams(params);id ? next.set('order',id) : next.delete('order');setParams(next);}
-  return <div className="au-stack"><PageHeading title="Orders" description="Manage customer orders and view verified payment activity."/>
-    <div className="au-toolbar"><label className="au-search"><input aria-label="Search orders" placeholder="Order ID, customer name or email" value={search} onChange={e=>setSearch(e.target.value)}/></label>
-      <select aria-label="Order status" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}><option value="">All order statuses</option>{['awaiting_payment','confirmed','processing','shipped','delivered','cancelled','expired','returned'].map(value=><option key={value} value={value}>{label(value)}</option>)}</select>
-      <select aria-label="Payment status" value={paymentStatus} onChange={e=>{setPaymentStatus(e.target.value);setPage(1);}}><option value="">All payment statuses</option>{['pending','paid','cash_collected','cancelled','expired'].map(value=><option key={value} value={value}>{label(value)}</option>)}</select>
-      <label>From <input aria-label="From date (UTC)" type="date" value={from} onChange={e=>{setFrom(e.target.value);setPage(1);}}/></label><label>To <input aria-label="To date (UTC)" type="date" value={to} onChange={e=>{setTo(e.target.value);setPage(1);}}/></label>
-      <select aria-label="Sort orders" value={sort} onChange={e=>{setSort(e.target.value);setPage(1);}}><option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="total-desc">Highest total</option><option value="total-asc">Lowest total</option></select></div>
-    {error && <p role="alert">{error} <AdminButton onClick={reload}>Retry</AdminButton></p>}{!data && !error && <p role="status">Loading orders…</p>}{data && !data.orders.length && <p>No orders match these filters.</p>}
-    {!!data?.orders.length && <div className="au-table-wrap"><table className="au-table"><thead><tr><th>Order</th><th>Customer</th><th>Placed</th><th>Items</th><th>Total</th><th>Payment</th><th>Status</th><th>Details</th></tr></thead><tbody>{data.orders.map(order=><tr key={order.id}>
-      <td data-label="Order">{order.id}</td><td data-label="Customer">{order.shippingAddress.fullName}<br/>{order.customerEmail ?? 'Email unavailable'}</td><td data-label="Placed">{time(order.createdAt)}</td><td data-label="Items">{order.items.reduce((sum,item)=>sum+item.quantity,0)}</td>
-      <td data-label="Total">{amount(order.totalMinor)}</td><td data-label="Payment">{order.paymentMethod} · {label(order.paymentStatus)}</td><td data-label="Status"><Badge>{label(order.status)}</Badge></td><td data-label="Details"><AdminButton onClick={()=>select(order.id)}>View order</AdminButton></td></tr>)}</tbody></table></div>}
-    {data && <div className="au-pagination"><span>{data.total} orders · Page {page}</span><div><AdminButton disabled={page===1} onClick={()=>setPage(page-1)}>Previous</AdminButton><AdminButton disabled={page*25>=data.total} onClick={()=>setPage(page+1)}>Next</AdminButton></div></div>}
-    {selected && <Detail key={selected} id={selected} close={()=>select()} changed={reload}/>}
-  </div>;
+  return (
+    <div className="au-stack">
+      <PageHeading title="Orders" description="Manage customer orders, fulfilment progression, and verified payment activity." />
+
+      <div className="au-toolbar">
+        <label className="au-search">
+          <Search size={16} />
+          <input
+            aria-label="Search orders"
+            placeholder="Order ID, customer name or email…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+          />
+        </label>
+        <select
+          aria-label="Order status"
+          value={status}
+          onChange={e => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">All order statuses</option>
+          {['awaiting_payment', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'expired', 'returned'].map(value => (
+            <option key={value} value={value}>
+              {label(value)}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Payment status"
+          value={paymentStatus}
+          onChange={e => {
+            setPaymentStatus(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">All payment statuses</option>
+          {['pending', 'paid', 'cash_collected', 'cancelled', 'expired'].map(value => (
+            <option key={value} value={value}>
+              {label(value)}
+            </option>
+          ))}
+        </select>
+        <label className="au-actions" style={{ gap: '6px' }}>
+          <span className="au-muted" style={{ fontSize: 'var(--text-xs)' }}>From</span>
+          <input
+            aria-label="From date (UTC)"
+            type="date"
+            value={from}
+            onChange={e => {
+              setFrom(e.target.value);
+              setPage(1);
+            }}
+          />
+        </label>
+        <label className="au-actions" style={{ gap: '6px' }}>
+          <span className="au-muted" style={{ fontSize: 'var(--text-xs)' }}>To</span>
+          <input
+            aria-label="To date (UTC)"
+            type="date"
+            value={to}
+            onChange={e => {
+              setTo(e.target.value);
+              setPage(1);
+            }}
+          />
+        </label>
+        <select
+          aria-label="Sort orders"
+          value={sort}
+          onChange={e => {
+            setSort(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="date-desc">Newest first</option>
+          <option value="date-asc">Oldest first</option>
+          <option value="total-desc">Highest total</option>
+          <option value="total-asc">Lowest total</option>
+        </select>
+      </div>
+
+      {error && (
+        <Panel>
+          <p role="alert" className="au-error">
+            {error}{' '}
+            <AdminButton size="sm" onClick={reload}>
+              Retry
+            </AdminButton>
+          </p>
+        </Panel>
+      )}
+
+      {!data && !error ? (
+        <LoadingSkeleton rows={5} label="Loading orders" />
+      ) : data && !data.orders.length ? (
+        <EmptyState
+          icon={<ShoppingBag size={20} />}
+          title="No orders match these filters"
+          description="Try clearing your date range, status filter, or search query."
+        />
+      ) : (
+        data && (
+          <>
+            <div className="au-table-wrap">
+              <table className="au-table">
+                <thead>
+                  <tr>
+                    <th>Order</th>
+                    <th>Customer</th>
+                    <th>Placed</th>
+                    <th>Items</th>
+                    <th>Total</th>
+                    <th>Payment</th>
+                    <th>Status</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.orders.map(order => (
+                    <tr key={order.id}>
+                      <td data-label="Order" className="au-num">
+                        <strong>{order.id}</strong>
+                      </td>
+                      <td data-label="Customer">
+                        <strong>{order.shippingAddress.fullName}</strong>
+                        <small className="block au-muted">{order.customerEmail ?? 'Email unavailable'}</small>
+                      </td>
+                      <td data-label="Placed" className="au-muted">
+                        {time(order.createdAt)}
+                      </td>
+                      <td data-label="Items" className="au-num">
+                        {order.items.reduce((sum, item) => sum + item.quantity, 0)}
+                      </td>
+                      <td data-label="Total" className="au-num">
+                        <strong>{amount(order.totalMinor)}</strong>
+                      </td>
+                      <td data-label="Payment">
+                        <StatusBadge tone={statusTone(order.paymentStatus)}>
+                          {order.paymentMethod} · {label(order.paymentStatus)}
+                        </StatusBadge>
+                      </td>
+                      <td data-label="Status">
+                        <StatusBadge tone={statusTone(order.status)} dot>
+                          {label(order.status)}
+                        </StatusBadge>
+                      </td>
+                      <td data-label="Details">
+                        <AdminButton size="sm" onClick={() => select(order.id)}>
+                          View order
+                        </AdminButton>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar total={data.total} page={page} pageSize={25} label="orders" onPageChange={setPage} />
+          </>
+        )
+      )}
+
+      {selected && <Detail key={selected} id={selected} close={() => select()} changed={reload} />}
+    </div>
+  );
 }

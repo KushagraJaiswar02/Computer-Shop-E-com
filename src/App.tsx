@@ -26,6 +26,7 @@ import { AuthProvider } from './features/account/useAuth';
 import { ProtectedAccountRoute, LegacyAuthRedirect } from './features/account/ProtectedAccountRoute';
 import { AccountDashboard } from './features/account/AccountDashboard';
 import { AccountDetails } from './features/account/AccountDetails';
+import { AccountWishlist } from './features/account/AccountWishlist';
 import { AccountOrders, AccountOrderDetail } from './features/checkout/Orders';
 import { AccountRequests } from './features/account/AccountRequests';
 import { AccountAddresses } from './features/account/AccountAddresses';
@@ -98,6 +99,7 @@ export const App: React.FC = () => {
                   <Route path="orders" element={<AccountOrders />} />
                   <Route path="orders/:id" element={<AccountOrderDetail />} />
                   <Route path="requests" element={<AccountRequests />} />
+                  <Route path="wishlist" element={<AccountWishlist />} />
                   {accountConfig.SHOW_ADDRESSES && <Route path="addresses" element={<AccountAddresses />} />}
                   <Route path="*" element={<NotFoundPage account />} />
                 </Route>

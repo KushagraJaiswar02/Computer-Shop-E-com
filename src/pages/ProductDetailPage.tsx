@@ -105,17 +105,18 @@ export const ProductDetailPage: React.FC = () => {
         </nav>
 
         {/* Primary Product Showcase: Gallery + Info Buy Box */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 mb-10">
-          <div className="lg:col-span-7">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start mb-10">
+          <div className="lg:col-span-6 lg:sticky lg:top-24">
             <ProductGallery
               key={product.id}
               images={product.images}
+              alts={product.media?.map(m => m.alt || product.name)}
               name={product.name}
               discountPercent={product.discountPercent}
             />
           </div>
 
-          <div className="lg:col-span-5">
+          <div className="lg:col-span-6">
             <ProductInfoBox
               product={product}
               priceBoxRef={priceBoxRef}
