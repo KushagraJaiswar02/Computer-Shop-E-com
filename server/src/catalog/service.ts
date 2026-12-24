@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { MongoServerError, type ClientSession, type Filter, type Sort } from 'mongodb';
 import type { Connection } from 'mongoose';
 import { ApiError } from '../auth/service.js';
-import { publicCategory, publicProduct, type AuditRow, type CategoryRow, type ProductRow } from './models.js';
-import { createProduct, maxStock, type CategoryInput, type ProductInput, type Adjustment, type Listing } from './validation.js';
+import { publicBrand, publicCategory, publicProduct, type AuditRow, type BrandRow, type CategoryRow, type ProductRow } from './models.js';
+import { createProduct, maxStock, type BrandInput, type BrandPatch, type CategoryInput, type ProductInput, type Adjustment, type Listing } from './validation.js';
+import type { MediaAssetRow } from './media.js';
+
 
 const visible = { published: true, archived: false };
 const missing = () => new ApiError(404, 'Catalogue item not found');
@@ -17,10 +19,14 @@ function discount(price: number, original: number | null) {
 export class Catalog {
   private readonly products;
   private readonly categories;
+  private readonly brands;
+  private readonly mediaAssets;
   private readonly audit;
   constructor(private readonly connection: Connection) {
     this.products = connection.db!.collection<ProductRow>('products');
     this.categories = connection.db!.collection<CategoryRow>('categories');
+    this.brands = connection.db!.collection<BrandRow>('brands');
+    this.mediaAssets = connection.db!.collection<MediaAssetRow>('mediaAssets');
     this.audit = connection.db!.collection<AuditRow>('catalogAudit');
   }
 
@@ -99,6 +105,91 @@ export class Catalog {
     });
   }
 
+  private async verifyLogoUrl(logoUrl: string | null | undefined, session: ClientSession) {
+    if (!logoUrl || !logoUrl.startsWith('/api/media/files/')) return;
+    const exists = await this.mediaAssets.findOne({ url: logoUrl }, { session, projection: { _id: 1 } });
+    if (!exists) throw new ApiError(400, 'Invalid uploaded brand logo reference');
+  }
+
+  private async verifyMediaItems(media: ProductInput['media'], session: ClientSession) {
+    if (!media?.length) return;
+    const withId = media.filter((m): m is typeof m & { mediaId: string } => Boolean(m.mediaId));
+    if (!withId.length) {
+      for (const item of media) {
+        if (item.url.startsWith('/api/media/files/')) {
+          const exists = await this.mediaAssets.findOne({ url: item.url }, { session, projection: { _id: 1 } });
+          if (!exists) throw new ApiError(400, 'Invalid uploaded media reference');
+        }
+      }
+      return;
+    }
+    const ids = [...new Set(withId.map(m => m.mediaId))];
+    const rows = await this.mediaAssets.find({ _id: { $in: ids } }, { session }).toArray();
+    const byId = new Map(rows.map(r => [r._id, r]));
+    for (const item of media) {
+      if (item.mediaId) {
+        const asset = byId.get(item.mediaId);
+        if (!asset || asset.url !== item.url) throw new ApiError(400, 'Invalid uploaded media reference');
+      } else if (item.url.startsWith('/api/media/files/')) {
+        const exists = await this.mediaAssets.findOne({ url: item.url }, { session, projection: { _id: 1 } });
+        if (!exists) throw new ApiError(400, 'Invalid uploaded media reference');
+      }
+    }
+  }
+
+  async listBrands(includeCounts = false) {
+    const items = await this.brands.find({}).sort({ name: 1, _id: 1 }).toArray();
+    if (!includeCounts) return items.map(b => publicBrand(b));
+    const counts = await this.products.aggregate<{ _id: string; count: number }>([
+      { $match: { archived: false } },
+      { $group: { _id: '$brandId', count: { $sum: 1 } } },
+    ]).toArray();
+    const byBrand = new Map(counts.map(c => [c._id, c.count]));
+    return items.map(b => publicBrand(b, byBrand.get(b._id) ?? 0));
+  }
+
+  async createBrand(actor: string, { slug, ...data }: BrandInput) {
+    return this.write(async session => {
+      await this.verifyLogoUrl(data.logoUrl, session);
+      const now = new Date();
+      const row: BrandRow = { _id: slug, ...data, createdAt: now, updatedAt: now };
+      await this.brands.insertOne(row, { session });
+      await this.event(session, actor, 'brand.create', slug);
+      return publicBrand(row, 0);
+    });
+  }
+
+  async editBrand(actor: string, id: string, patch: BrandPatch) {
+    return this.write(async session => {
+      await this.verifyLogoUrl(patch.logoUrl, session);
+      const row = await this.brands.findOneAndUpdate(
+        { _id: id },
+        { $set: { ...patch, updatedAt: new Date() } },
+        { session, returnDocument: 'after' }
+      );
+      if (!row) throw missing();
+      if (patch.name !== undefined) {
+        await this.products.updateMany(
+          { brandId: id },
+          { $set: { brandName: row.name, updatedAt: new Date() } },
+          { session }
+        );
+      }
+      await this.event(session, actor, 'brand.edit', id, Object.keys(patch));
+      const count = await this.products.countDocuments({ brandId: id, archived: false }, { session });
+      return publicBrand(row, count);
+    });
+  }
+
+  async deleteBrand(actor: string, id: string) {
+    return this.write(async session => {
+      const used = await this.products.findOne({ brandId: id }, { session, projection: { _id: 1 } });
+      if (used) throw new ApiError(409, 'Brand is associated with existing products and cannot be deleted');
+      if (!(await this.brands.deleteOne({ _id: id }, { session })).deletedCount) throw missing();
+      await this.event(session, actor, 'brand.delete', id);
+    });
+  }
+
   private async serialize(rows: ProductRow[], admin: boolean) {
     const ids = new Set(rows.flatMap(p => p.subcategoryId ? [p.categoryId,p.subcategoryId] : [p.categoryId]));
     const categories = await this.categories.find({ _id: { $in: [...ids] } }, { projection: { name: 1 } }).toArray();
@@ -163,6 +254,7 @@ export class Catalog {
     await this.write(async session => {
       await this.reference(data.categoryId, null, session);
       if (data.subcategoryId) await this.reference(data.subcategoryId, data.categoryId, session);
+      await this.verifyMediaItems(data.media, session);
       const now = new Date();
       await this.products.insertOne({ ...data, _id: slug, stock: 0, reserved: 0, published: false, archived: false,
         discountPercent: discount(data.priceMinor, data.originalPriceMinor), createdAt: now, updatedAt: now }, { session });
@@ -175,6 +267,7 @@ export class Catalog {
       const row = await this.products.findOne({ _id: id, archived: false }, { session });
       if (!row) throw missing();
       if (expectedUpdatedAt && row.updatedAt.toISOString() !== expectedUpdatedAt) throw new ApiError(409, 'Product changed. Reload it before saving.');
+      if (patch.media !== undefined) await this.verifyMediaItems(patch.media, session);
       const next = { ...row, ...patch };
       if (next.categoryId !== row.categoryId || next.subcategoryId !== row.subcategoryId) {
         await this.reference(next.categoryId, null, session);
@@ -192,6 +285,30 @@ export class Catalog {
         { $set: { published, archived: archive, updatedAt: new Date() } }, { session });
       if (!result.matchedCount) throw missing();
       await this.event(session, actor, archive ? 'product.archive' : published ? 'product.publish' : 'product.unpublish', id);
+    });
+  }
+
+  async deleteProduct(actor: string, id: string) {
+    await this.write(async session => {
+      const row = await this.products.findOne({ _id: id }, { session });
+      if (!row) throw missing();
+      if ((row.reserved ?? 0) > 0) {
+        throw new ApiError(409, 'Product has reserved stock for pending orders and cannot be deleted.');
+      }
+      const inOrders = await this.connection.db!.collection('orders').findOne(
+        { 'items.productId': id },
+        { session, projection: { _id: 1 } }
+      );
+      if (inOrders) {
+        throw new ApiError(409, 'Product is referenced by existing orders and must remain archived.');
+      }
+      await this.connection.db!.collection('carts').updateMany(
+        { 'lines.productId': id },
+        { $pull: { lines: { productId: id } } } as never,
+        { session }
+      );
+      await this.products.deleteOne({ _id: id }, { session });
+      await this.event(session, actor, 'product.delete', id);
     });
   }
 

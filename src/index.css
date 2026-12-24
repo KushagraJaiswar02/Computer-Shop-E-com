@@ -229,7 +229,7 @@
 }
 .shop-container { width:100%;max-width:1920px;margin-inline:auto;padding-inline:var(--container-padding);min-width:0; }
 .shop-logo { display:inline-flex;align-items:center;gap:9px;min-width:0; }
-.shop-logo img,.shop-mark { background:rgb(var(--color-primary));border-radius:var(--radius-md);flex-shrink:0; }
+.shop-logo img,.shop-mark { background:#ffffff;border-radius:var(--radius-md);flex-shrink:0;width:auto;height:40px;object-fit:contain;padding:3px 6px;border:1px solid rgb(var(--color-border) / 0.6); }
 .shop-logo strong { display:block;font-family:var(--font-heading);font-size:21px;font-weight:750;letter-spacing:-.045em;color:rgb(var(--color-text)); }
 .shop-logo small { display:block;font-size:10px;font-weight:500;color:rgb(var(--color-text-muted));margin-top:1px; }
 .shop-header { position:sticky;top:0;z-index:40;border-bottom:1px solid rgb(var(--color-border));background:rgb(var(--color-background)); }
@@ -241,6 +241,7 @@
 .shop-header-search input { height:44px; }
 .shop-header-actions { margin-left:0;flex-shrink:0; }
 .shop-action-list { display:flex;align-items:center;gap:5px; }
+@media (min-width:1280px) { .shop-header .shop-admin-link { width:auto;padding-inline:12px;gap:6px; } }
 .shop-request { display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:8px 11px;border:1px solid rgb(var(--color-border));border-radius:var(--radius-md);color:rgb(var(--color-accent-text));font-size:11px;font-weight:650;flex-shrink:0;white-space:nowrap; }
 .shop-request:hover { background:rgb(var(--color-primary) / .10); }
 .shop-icon-button { display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:var(--radius-md);flex-shrink:0;color:rgb(var(--color-text)); }
@@ -325,3 +326,24 @@ button[data-card-action]:enabled:is(:hover,:focus-visible,:active) {
 .product-card-link::after { content:""; position:absolute; inset:0; z-index:1; }
 .product-card .product-card-specs,.product-card .card-action { position:relative; z-index:2; }
 .product-card [data-card-action=cart]:enabled { background:rgb(var(--color-primary)); color:rgb(var(--color-on-primary)); }
+
+/* Custom computer boot loader & terminal cursor */
+@keyframes boot-bar-fill {
+  0%, 100% { opacity: 0.16; transform: scaleY(0.82); }
+  25%, 55% { opacity: 1; transform: scaleY(1); }
+}
+@keyframes boot-cursor-blink {
+  0%, 48% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.boot-bar-segment {
+  opacity: 0.2;
+  animation: boot-bar-fill 1.4s ease-in-out infinite;
+}
+.boot-cursor {
+  animation: boot-cursor-blink 1s steps(1, end) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-bar-segment { animation: none; opacity: 0.85; }
+  .boot-cursor { animation: none; opacity: 1; }
+}

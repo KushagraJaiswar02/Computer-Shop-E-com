@@ -11,7 +11,7 @@ export const Footer: React.FC<{ homeBackground?: boolean }> = ({ homeBackground 
       <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-3 sm:col-span-2">
           <Link to="/" className="inline-flex items-center gap-2">
-            <img src={brandConfig.logoPath} alt={brandConfig.logoAlt} width={32} height={32} className="shop-mark" />
+            <img src={brandConfig.logoPath} alt={brandConfig.logoAlt} height={36} className="shop-mark" />
             <span className="text-base font-extrabold tracking-tight text-main">{brandConfig.shopName}</span>
           </Link>
           <p className="text-main font-medium">{brandConfig.tagline}</p>

@@ -1,7 +1,7 @@
 import { api } from '../services/api';
 type BannerSettings = Pick<HomepageConfig, 'heroSlides' | 'heroIntervalMs'>;
 import { useCart } from '../features/cart/useCart';
-import { authorize, audit } from '../services/admin/mockAdmin';
+import { authorize, audit, currentAdminUser } from '../services/admin/mockAdmin';
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import {
   Product,
@@ -20,6 +20,7 @@ import {
   DEFAULT_HOMEPAGE_CONFIG,
   SAMPLE_ORDERS,
 } from '../data/mockData';
+import { brands as fetchBrands } from '../services/catalog';
 import { adminConfig } from '../config/admin';
 import { makeDemoCatalog } from '../demo/catalog';
 import { createDemoEnquiries, createDemoOrders } from '../demo/activity';
@@ -326,7 +327,24 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   };
 
   const categories = demoCatalog?.categories || INITIAL_CATEGORIES;
-  const brands = demoCatalog?.brands || INITIAL_BRANDS;
+  const [liveBrands, setLiveBrands] = useState<Brand[] | null>(null);
+  useEffect(() => {
+    if (demoCatalog) return;
+    let active = true;
+    fetchBrands()
+      .then(rows => {
+        if (!active || !rows.length) return;
+        const byId = new Map<string, Brand>();
+        for (const b of INITIAL_BRANDS) byId.set(b.id, b);
+        for (const b of rows) byId.set(b.id, b);
+        setLiveBrands(Array.from(byId.values()));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [demoCatalog]);
+  const brands = demoCatalog?.brands || liveBrands || INITIAL_BRANDS;
 
   // Cart
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -423,14 +441,20 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setPublished({revision, settings});
   };
   const updateHomepageConfig = (newConfig: Partial<HomepageConfig>) => {
-    const user = authorize('banners.write');
-    audit(user, 'homepage', 'config', 'update', homepageConfig, { ...homepageConfig, ...newConfig });
+    const mockUser = currentAdminUser();
+    if (mockUser) {
+      const user = authorize('banners.write');
+      audit(user, 'homepage', 'config', 'update', homepageConfig, { ...homepageConfig, ...newConfig });
+    }
     setHomepageConfig(prev => ({ ...prev, ...newConfig }));
   };
 
   const resetHomepageConfig = () => {
-    const user = authorize('banners.write');
-    audit(user, 'homepage', 'config', 'reset', homepageConfig, DEFAULT_HOMEPAGE_CONFIG);
+    const mockUser = currentAdminUser();
+    if (mockUser) {
+      const user = authorize('banners.write');
+      audit(user, 'homepage', 'config', 'reset', homepageConfig, DEFAULT_HOMEPAGE_CONFIG);
+    }
     setHomepageConfig(DEFAULT_HOMEPAGE_CONFIG);
   };
 

@@ -22,6 +22,8 @@ const icons: Record<string, LucideIcon> = {
   'storage-ssd': HardDrive, motherboards: CircuitBoard, monitors: Monitor, peripherals: Keyboard,
 };
 
+export const categoryIcon = (slug: string): LucideIcon => icons[slug] ?? CircuitBoard;
+
 export interface CategoryDirectoryEntry extends Omit<CategoryConfig, 'subcategories'> {
   id: string;
   description: string;

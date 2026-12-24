@@ -1,6 +1,9 @@
 import { CustomerAddress, HardwareEnquiry, Order } from '../../types';
 
-export interface AccountUser { id: string; name: string; email: string; isActive: boolean; emailVerified: boolean; role: 'customer' | 'admin'; }
+export interface AccountUser {
+  id: string; name: string; email: string; isActive: boolean; emailVerified: boolean; role: 'customer' | 'admin';
+  capabilities?: { adminPanel: true };
+}
 export interface LoginInput { email: string; password: string; }
 export interface RegisterInput extends LoginInput { name: string; }
 export interface PasswordInput { currentPassword: string; newPassword: string; confirmPassword: string; }

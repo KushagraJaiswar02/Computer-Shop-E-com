@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, NetworkError } from '../../services/api';
 import { useAuth } from '../account/useAuth';
 import { formatPrice } from '../../lib/utils';
 
 import { pay, paymentOperation, PaymentVerificationError, type CheckoutOptions } from './razorpay';
 import { refundLabel } from './paymentLabels';
+import { AccountError, AccountSkeleton, AccountStatus, buttonClass, EmptyAccountState, panelClass, secondaryClass } from '../account/AccountUi';
+import { formatDate } from '../../lib/utils';
+import { ArrowLeft, ArrowRight, CheckCircle2, Clock, CreditCard, MapPin, Package, RefreshCw, ShoppingBag, XCircle } from 'lucide-react';
+import { useStore } from '../../context/StoreContext';
+import { useCart } from '../cart/useCart';
+import { ProductImage } from '../../components/common/ProductImage';
 export type Item = { productId:string; sku:string; name:string; quantity:number; unitPriceMinor:number; lineTotalMinor:number };
 export type Order = { id:string; status:string; paymentMethod:'cod'|'online'; paymentStatus:string; items:Item[];
   currency:'INR'; shippingAddress:{fullName:string;street:string;city:string;state:string;postalCode:string;phone:string};
-  totalMinor:number; createdAt:string; expiresAt:string|null; confirmedAt?:string; processingAt?:string;
+  totalMinor:number; createdAt:string; expiresAt:string|null; receivedAt?:string; confirmedAt?:string; processingAt?:string; dispatchedAt?:string;
   shippedAt?:string; deliveredAt?:string; cancelledAt?:string; returnedAt?:string };
 export const amount = (minor:number) => formatPrice(minor/100);
 export const message = (e:unknown) => e instanceof Error ? e.message : 'Could not load this order.';
@@ -69,17 +75,21 @@ function paymentStatus(order:Order, payment?:PaymentSummary, unresolved=false) {
 }
 export function AccountOrders() {
   const [page,setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState('all');
   const {data,error,refreshing,reload} = useLoad<{orders:Order[];total:number}>(`/api/orders?page=${page}&limit=20`,true);
-  return <section className="space-y-4"><h1 className="text-2xl font-bold">Orders</h1>
-    {error && <p role="alert">{data && 'Showing the last loaded orders. '}{error} <button onClick={reload}>Retry</button></p>}
-    {!data && !error && <p>Loading orders…</p>}
-    {data && <button type="button" aria-disabled={refreshing} onClick={()=>{if(!refreshing)reload();}}>Refresh orders</button>}
+  const orders = data?.orders ?? [];
+  const statuses = Array.from(new Set(orders.map(o => o.status)));
+  const visible = statusFilter === 'all' ? orders : orders.filter(o => o.status === statusFilter);
+  return <section className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold text-main dark:text-main">Orders</h1><p className="text-xs sm:text-sm text-muted mt-0.5">Track your order status, payment confirmation, and delivery details.</p></div>{data && <button type="button" aria-disabled={refreshing} onClick={()=>{if(!refreshing)reload();}} className={secondaryClass}><RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" /><span>{refreshing ? 'Refreshing orders…' : 'Refresh orders'}</span></button>}</div>
+    {error && <AccountError message={`${data ? 'Showing the last loaded orders. ' : ''}${error}`} retry={reload} />}
+    {!data && !error && <AccountSkeleton label="Loading orders" />}
+    {data && orders.length > 0 && statuses.length > 1 && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter orders by status"><button type="button" onClick={() => setStatusFilter('all')} aria-pressed={statusFilter === 'all'} className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors ${statusFilter === 'all' ? 'border-primary bg-primary text-on-primary shadow-xs' : 'border-border bg-surface text-main hover:border-primary/60 dark:bg-surface dark:text-main'}`}>All ({orders.length})</button>{statuses.map(s => <button key={s} type="button" onClick={() => setStatusFilter(s)} aria-pressed={statusFilter === s} className={`px-3 py-1.5 rounded-full border text-xs font-semibold capitalize transition-colors ${statusFilter === s ? 'border-primary bg-primary text-on-primary shadow-xs' : 'border-border bg-surface text-main hover:border-primary/60 dark:bg-surface dark:text-main'}`}>{label(s)}</button>)}</div>}
     {data && refreshing && <small>Refreshing orders…</small>}
-    {!error && !refreshing && data?.orders.length===0 && <p>No orders yet.</p>}
-    {data?.orders.map(o=><Link className="block rounded-lg border border-border p-4" key={o.id} to={'/account/orders/'+o.id}>
-      {o.items[0]?.name ?? 'Order'} · {amount(o.totalMinor)} · {label(o.status)} · Payment {label(o.paymentStatus)} · {new Date(o.createdAt).toLocaleDateString()}</Link>)}
-    {page>1 && <button onClick={()=>setPage(page-1)}>Previous page</button>}
-    {data && page*20<data.total && <button onClick={()=>setPage(page+1)}>Next page</button>}
+    {!error && !refreshing && data?.orders.length===0 && <EmptyAccountState icon={<Package className="w-5 h-5" />} title="No orders yet" description="When you place an order, it will appear here with payment and delivery tracking details." to="/shop" action="Browse Products" />}
+    {visible.length > 0 && <div className="space-y-3.5">{visible.map(o => <Link className={`${panelClass} block hover:border-primary/60 hover:shadow-sm transition-all`} key={o.id} to={'/account/orders/' + o.id}><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm sm:text-base font-bold text-main dark:text-main">{o.items[0]?.name ?? 'Order'}{o.items.length > 1 && <span className="ml-1.5 text-xs font-medium text-muted">+{o.items.length - 1} more</span>}</p><p className="text-xs text-muted mt-1 font-mono break-all">Order #{o.id} · {formatDate(o.createdAt)}</p></div><AccountStatus status={o.status} /></div><div className="mt-4 pt-3 border-t border-border/70 dark:border-border flex flex-wrap items-center justify-between gap-3 text-xs"><div className="flex flex-wrap items-center gap-x-4 gap-y-1"><span><span className="text-muted">Total: </span><strong className="font-sans text-sm text-main dark:text-main price">{amount(o.totalMinor)}</strong></span><span><span className="text-muted">Payment: </span><span className="font-semibold capitalize text-main dark:text-main">{label(o.paymentStatus)}</span></span></div><span className="inline-flex items-center gap-1 font-semibold text-accent dark:text-primary"><span>View details</span><ArrowRight className="w-3.5 h-3.5" aria-hidden="true" /></span></div></Link>)}</div>}
+
+    {(page > 1 || (data && page * 20 < data.total)) && <div className="flex items-center justify-between gap-3 pt-2"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={secondaryClass}>Previous page</button><span className="text-xs text-muted">Page {page}</span><button type="button" disabled={!data || page * 20 >= data.total} onClick={() => setPage(page + 1)} className={secondaryClass}>Next page</button></div>}
+
   </section>;
 }
 export function AccountOrderDetail() {
@@ -97,6 +107,9 @@ function OrderDetail({orderKey}:{orderKey:string}) {
   const [launchConflict,setLaunchConflict] = useState(false);
   const [launchUnresolved,setLaunchUnresolved] = useState(location.state?.setupUnresolved===true);
   const polls=useRef(0);
+  const { products } = useStore();
+  const cart = useCart();
+  const navigate = useNavigate();
   const order = data?.order;
   const payment=data?.payment;
   useEffect(()=>{polls.current=0;},[order?.status,payment?.refundStatus]);
@@ -141,38 +154,121 @@ function OrderDetail({orderKey}:{orderKey:string}) {
   async function cancel() {
     if(lock.current || error)return;
     lock.current=true;setBusy(true);setFailure('');
-    try { await api(path+'/cancel' as `/api/${string}`,'POST',{},AbortSignal.timeout(25000)); }
+    try { await api(path+'/cancel' as `/api/${string}`,'POST',{},AbortSignal.timeout(25000)); cart.refresh(); }
     catch(e){setFailure(cancellationMessage(e));}finally{lock.current=false;setBusy(false);reload();}
   }
-  return <section className="shop-container max-w-2xl space-y-4 py-8">
-    <Link to="/account/orders">Order history</Link>
-    <h1 className="text-2xl font-bold">{order?.status==='confirmed'?'Order confirmed':'Order details'}</h1>
-    {location.state?.storageWarning && <p role="alert">{location.state.storageWarning}</p>}
-    {failure && <p role="alert">{failure}</p>}
-    {error && <p role="alert">{data && 'Showing the last confirmed order details. '}{error} <button onClick={reload}>Refresh order</button></p>}
-    {refreshing && data && <p role="status">Refreshing order…</p>}
-    {!order && !error && <p>Loading order…</p>}
-    {order && <><p className="break-all">Order {order.id}</p><p>Order status · {label(order.status)}</p>
-      <p>Payment · {order.paymentMethod==='online'?'Online':'Historical cash on delivery'} · {label(order.paymentStatus)}</p>
-      <p role="status">{paymentStatus(order,payment,verificationPending || launchUnresolved || launchConflict)}</p>
-      {order.status==='awaiting_payment' && <div><p>Your reservation expires at {new Date(order.expiresAt!).toLocaleTimeString()}.</p>
-        {payment?.enabled && <button aria-disabled={!!error} disabled={busy || verificationPending || launchConflict || ['processing','reconciliation'].includes(payment.status)} onClick={retryPayment}>Pay with Razorpay</button>}
-        {payment?.enabled && <p>If you already opened payment, continue in that tab. Cancellation can be unavailable until the shop confirms the outcome or the reservation expires.</p>}
-        {verificationPending && <p>Please wait for the order status to update before attempting another payment.</p>}</div>}
-      <button type="button" aria-disabled={refreshing || busy} onClick={()=>{if(!refreshing && !busy)reload();}}>Refresh order status</button>
-      {(verificationPending || launchUnresolved || payment?.status==='reconciliation' || payment?.refundStatus==='failed') && <p><Link className="underline" to="/contact">Check retailer support availability</Link></p>}
-      <ul>{order.items.map(i=><li key={i.productId}>{i.quantity} × {i.name} · {amount(i.lineTotalMinor)}<small className="block text-muted">SKU {i.sku} · {amount(i.unitPriceMinor)} each</small></li>)}</ul>
-      <strong>Total {amount(order.totalMinor)}</strong>
-      <section aria-label="Delivery address"><h2 className="font-bold">Delivery address</h2><p>{order.shippingAddress.fullName}<br/>{order.shippingAddress.street}<br/>{order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.postalCode}<br/>{order.shippingAddress.phone}</p></section>
-      <section aria-label="Order timeline"><h2 className="font-bold">Order timeline</h2><p>Placed · {new Date(order.createdAt).toLocaleString()}</p>
-        {order.confirmedAt && <p>Confirmed · {new Date(order.confirmedAt).toLocaleString()}</p>}
-        {order.processingAt && <p>Processing · {new Date(order.processingAt).toLocaleString()}</p>}
-        {order.shippedAt && <p>Shipped · {new Date(order.shippedAt).toLocaleString()}</p>}
-        {order.deliveredAt && <p>Delivered · {new Date(order.deliveredAt).toLocaleString()}</p>}
-        {order.cancelledAt && <p>Cancelled · {new Date(order.cancelledAt).toLocaleString()}</p>}
-        {order.returnedAt && <p>Returned · {new Date(order.returnedAt).toLocaleString()}</p>}
-        <p>Shipment tracking details are not available.</p></section>
-      {['awaiting_payment','confirmed','processing'].includes(order.status) && <div><button aria-disabled={!!error} disabled={busy} onClick={cancel}>Cancel order</button></div>}
+  async function reorder() {
+    if (lock.current || !order) return;
+    lock.current = true; setBusy(true); setFailure('');
+    let added = 0;
+    const failed: string[] = [];
+    try {
+      for (const item of order.items) {
+        try {
+          await api('/api/cart/items', 'POST', { productId: item.productId, quantity: item.quantity }, AbortSignal.timeout(25000));
+          added++;
+        } catch {
+          failed.push(item.name);
+        }
+      }
+      cart.refresh();
+      if (added > 0 && failed.length === 0) navigate('/cart');
+      else if (added > 0) setFailure(`Added ${added} item(s) to cart. Unavailable: ${failed.join(', ')}.`);
+      else setFailure('None of the items from this order could be added back to your cart.');
+    } finally { lock.current = false; setBusy(false); }
+  }
+  const isConfirmed = order?.status === 'confirmed' || order?.paymentStatus === 'paid';
+  const isCancelledOrExpired = order?.status === 'cancelled' || order?.status === 'expired';
+  const timelineEvents = order ? [
+    { label: 'Placed', time: order.createdAt },
+    ...(order.confirmedAt ? [{ label: 'Confirmed', time: order.confirmedAt }] : []),
+    ...(order.receivedAt ? [{ label: 'Received', time: order.receivedAt }] : []),
+    ...(order.processingAt ? [{ label: 'Processing', time: order.processingAt }] : []),
+    ...(order.dispatchedAt ? [{ label: 'Dispatched', time: order.dispatchedAt }] : []),
+    ...(order.shippedAt ? [{ label: 'Shipped', time: order.shippedAt }] : []),
+    ...(order.deliveredAt ? [{ label: 'Delivered', time: order.deliveredAt }] : []),
+    ...(order.cancelledAt ? [{ label: 'Cancelled', time: order.cancelledAt }] : []),
+    ...(order.returnedAt ? [{ label: 'Returned', time: order.returnedAt }] : []),
+  ] : [];
+  return <section className="shop-container max-w-5xl space-y-6 py-6 sm:py-8">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <Link to="/account/orders" className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-accent dark:hover:text-primary"><ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" /><span>Order history</span></Link>
+      {order && <button type="button" aria-disabled={refreshing || busy} onClick={()=>{if(!refreshing && !busy)reload();}} className={secondaryClass}><RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" /><span>Refresh order status</span></button>}
+    </div>
+    {location.state?.storageWarning && <p role="alert" className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-xs sm:text-sm text-warning-ink font-medium">{location.state.storageWarning}</p>}
+    {failure && <p role="alert" className="rounded-xl border border-danger/40 bg-danger/10 p-4 text-xs sm:text-sm text-danger-ink font-medium">{failure}</p>}
+    {error && <AccountError message={`${data ? 'Showing the last confirmed order details. ' : ''}${error}`} retry={reload} />}
+    {refreshing && data && <p role="status" className="text-xs text-muted">Refreshing order…</p>}
+    {!order && !error && <AccountSkeleton label="Loading order" />}
+    {order && <>
+      <div className={`${panelClass} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
+        <div className="flex items-start gap-4">
+          <span className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${isConfirmed ? 'bg-success/10 text-success-ink border border-success/40' : isCancelledOrExpired ? 'bg-danger/10 text-danger-ink border border-danger/40' : 'bg-brand-tint text-accent border border-primary/40 dark:bg-primary/15 dark:text-primary'}`}>
+            {isConfirmed ? <CheckCircle2 className="w-6 h-6" aria-hidden="true" /> : isCancelledOrExpired ? <XCircle className="w-6 h-6" aria-hidden="true" /> : <Clock className="w-6 h-6" aria-hidden="true" />}
+          </span>
+          <div className="min-w-0 space-y-1">
+            <h1 className="text-xl sm:text-2xl font-bold text-main dark:text-main">{order.status==='confirmed'?'Order confirmed':'Order details'}</h1>
+            <p className="text-xs text-muted font-mono break-all">Order #{order.id}</p>
+            <p role="status" className={`text-xs sm:text-sm font-semibold ${isConfirmed ? 'text-success-ink' : 'text-main dark:text-main'}`}>{paymentStatus(order,payment,verificationPending || launchUnresolved || launchConflict)}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <AccountStatus status={order.status} />
+          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-soft px-2.5 py-0.5 text-[11px] font-semibold capitalize text-main dark:bg-surface-elevated dark:text-main"><CreditCard className="w-3 h-3 text-muted" aria-hidden="true" />{order.paymentMethod==='online'?'Online':'Cash on delivery'} · {label(order.paymentStatus)}</span>
+        </div>
+      </div>
+
+      {order.status==='awaiting_payment' && <div className={`${panelClass} border-primary/40 bg-brand-tint/40 dark:bg-primary/10 space-y-3`}>
+        <p className="text-xs sm:text-sm font-medium text-main dark:text-main inline-flex items-center gap-2"><Clock className="w-4 h-4 text-accent dark:text-primary shrink-0" aria-hidden="true" /><span>Your reservation expires at {new Date(order.expiresAt!).toLocaleTimeString()}.</span></p>
+        {payment?.enabled && <div className="flex flex-wrap items-center gap-3"><button aria-disabled={!!error} disabled={busy || verificationPending || launchConflict || ['processing','reconciliation'].includes(payment.status)} onClick={retryPayment} className={buttonClass}>Pay with Razorpay</button></div>}
+        {payment?.enabled && <p className="text-xs text-muted">If you already opened payment, continue in that tab. Cancellation can be unavailable until the shop confirms the outcome or the reservation expires.</p>}
+        {verificationPending && <p className="text-xs font-medium text-warning-ink">Please wait for the order status to update before attempting another payment.</p>}
+      </div>}
+
+      {(verificationPending || launchUnresolved || payment?.status==='reconciliation' || payment?.refundStatus==='failed') && <p className="text-xs"><Link className="font-semibold text-accent dark:text-primary underline" to="/contact">Check retailer support availability</Link></p>}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-7 space-y-5">
+          <section className={panelClass} aria-label="Purchased products">
+            <h2 className="text-base font-bold text-main dark:text-main pb-3 border-b border-border dark:border-border mb-3">Purchased Products ({order.items.length})</h2>
+            <ul className="divide-y divide-border/70 dark:divide-border">{order.items.map(i => {
+              const matched = products.find(p => p.id === i.productId);
+              return <li key={i.productId} className="py-3 first:pt-0 last:pb-0 flex items-start gap-3">
+                <div className="h-14 w-14 shrink-0 rounded-xl border border-border/70 bg-surface-soft/70 p-1 flex items-center justify-center dark:border-border dark:bg-surface-elevated"><ProductImage src={matched?.images[0]} alt={i.name} className="h-full w-full object-contain" /></div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs sm:text-sm font-semibold text-main dark:text-main">{i.name}</p>
+                  <p className="text-[11px] text-muted mt-0.5 font-mono">SKU {i.sku} · {i.quantity} × {amount(i.unitPriceMinor)}</p>
+                </div>
+                <span className="shrink-0 text-sm font-bold font-sans text-main dark:text-main price">{amount(i.lineTotalMinor)}</span>
+              </li>;
+            })}</ul>
+            <div className="mt-4 pt-3 border-t border-border dark:border-border flex items-baseline justify-between">
+              <span className="text-sm font-bold text-main dark:text-main">Total</span>
+              <strong className="text-lg sm:text-xl font-bold font-sans text-main dark:text-main price">{amount(order.totalMinor)}</strong>
+            </div>
+          </section>
+
+          <section aria-label="Order timeline" className={panelClass}>
+            <h2 className="text-base font-bold text-main dark:text-main pb-3 border-b border-border dark:border-border mb-3">Order timeline</h2>
+            <ol className="space-y-2.5 text-xs">{timelineEvents.map(ev => <li key={ev.label} className="flex items-center justify-between gap-3"><span className="inline-flex items-center gap-2 font-semibold text-main dark:text-main"><span className="w-2 h-2 rounded-full bg-primary shrink-0" />{ev.label}</span><span className="text-muted font-mono">{new Date(ev.time).toLocaleString()}</span></li>)}</ol>
+            <p className="mt-4 pt-3 border-t border-border/60 dark:border-border text-xs text-muted">Shipment tracking details are not available.</p>
+          </section>
+        </div>
+
+        <aside className="lg:col-span-5 space-y-5">
+          <section aria-label="Delivery address" className={panelClass}>
+            <h2 className="text-base font-bold text-main dark:text-main pb-3 border-b border-border dark:border-border mb-3 inline-flex items-center gap-2 w-full"><MapPin className="w-4 h-4 text-accent dark:text-primary" aria-hidden="true" /><span>Delivery address</span></h2>
+            <p className="text-xs sm:text-sm text-muted leading-relaxed"><strong className="text-main dark:text-main block mb-1">{order.shippingAddress.fullName}</strong>{order.shippingAddress.street}<br/>{order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.postalCode}<br/>{order.shippingAddress.phone}</p>
+          </section>
+
+          <section className={`${panelClass} space-y-3`}>
+            {order.status === 'cancelled' && <button type="button" disabled={busy} onClick={reorder} className={`${buttonClass} w-full`}><RefreshCw className="w-4 h-4" aria-hidden="true" /><span>{busy ? 'Adding to cart…' : 'Reorder'}</span></button>}
+            <Link to="/account/orders" className={`${buttonClass} w-full`}><Package className="w-4 h-4" aria-hidden="true" /><span>View My Orders</span></Link>
+            <Link to="/shop" className={`${secondaryClass} w-full`}><ShoppingBag className="w-4 h-4" aria-hidden="true" /><span>Continue Shopping</span></Link>
+            {['awaiting_payment','received','confirmed','processing'].includes(order.status) && <button type="button" aria-disabled={!!error} disabled={busy} onClick={cancel} className="w-full min-h-10 rounded-xl border border-danger/40 bg-danger/10 px-4 py-2 text-xs font-semibold text-danger-ink hover:bg-danger/15 disabled:opacity-50 transition-colors">Cancel order</button>}
+          </section>
+        </aside>
+      </div>
     </>}
   </section>;
 }

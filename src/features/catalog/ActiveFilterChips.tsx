@@ -14,8 +14,9 @@ interface ActiveFilterChipsProps {
   maxPrice: number;
   minDataPrice: number;
   maxDataPrice: number;
+  specifications?: [string, string][];
   categories: Category[];
-  brands: Pick<Brand,'id'|'name'>[];
+  brands: Pick<Brand, 'id' | 'name'>[];
   onRemoveFilter: (key: string, value?: string) => void;
   onClearAll: () => void;
 }
@@ -31,6 +32,7 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
   maxPrice,
   minDataPrice,
   maxDataPrice,
+  specifications = [],
   categories,
   brands,
   onRemoveFilter,
@@ -38,7 +40,7 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
 }) => {
   const currentCategory = categories.find((c) => c.id === activeCategory);
   const currentSubcategory = currentCategory?.subcategories.find((s) => s.id === activeSubcategory);
-  const hasPriceFilter = minPrice > minDataPrice || maxPrice < maxDataPrice;
+  const hasPriceFilter = maxDataPrice > minDataPrice && (minPrice > minDataPrice || maxPrice < maxDataPrice);
 
   const hasAnyFilter = Boolean(
     activeSearch ||
@@ -47,28 +49,30 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
       activeBrands.length > 0 ||
       inStockOnly ||
       isDealOnly ||
-      hasPriceFilter
+      hasPriceFilter ||
+      specifications.length > 0
   );
 
   if (!hasAnyFilter) return null;
 
-  const chipClass = 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs';
+  const chipClass =
+    'inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1 py-1 text-xs font-medium leading-none shadow-xs';
 
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface p-2 text-xs dark:border-border dark:bg-surface">
-      <span className="mr-1 text-[11px] font-semibold text-muted uppercase tracking-wider font-sans">
+    <div className="mb-4 flex flex-wrap items-center gap-1.5 text-xs">
+      <span className="mr-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
         Active:
       </span>
 
       {/* Search query chip */}
       {activeSearch && (
-        <span className={`${chipClass} border-border bg-surface-soft text-main dark:border-border dark:bg-surface-elevated dark:text-main`}>
+        <span className={`${chipClass} border-border bg-surface text-main dark:border-border dark:bg-surface-elevated dark:text-main`}>
           <span>Search: “{activeSearch}”</span>
           <button
             type="button"
             aria-label="Remove search filter"
             onClick={() => onRemoveFilter('q')}
-            className="inline-flex min-h-10 min-w-10 items-center justify-center text-muted hover:text-main dark:hover:text-main"
+            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted hover:bg-surface-soft hover:text-main dark:hover:bg-surface dark:hover:text-main"
           >
             <X className="h-3 w-3" />
           </button>
@@ -77,13 +81,13 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
 
       {/* Category chip */}
       {activeCategory && (
-        <span className={`${chipClass} border-primary bg-accent/10 text-accent dark:border-primary dark:bg-accent/10 dark:text-accent`}>
-          <span>Category: {currentCategory?.name || activeCategory}</span>
+        <span className={`${chipClass} border-primary/60 bg-brand-tint text-accent dark:border-primary/50 dark:bg-primary/15 dark:text-primary`}>
+          <span>{currentCategory?.name || activeCategory}</span>
           <button
             type="button"
             aria-label="Remove category filter"
             onClick={() => onRemoveFilter('category')}
-            className="inline-flex min-h-10 min-w-10 items-center justify-center text-accent hover:text-accent dark:hover:text-main"
+            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-accent hover:bg-primary/15 dark:text-primary dark:hover:bg-primary/25"
           >
             <X className="h-3 w-3" />
           </button>
@@ -92,13 +96,13 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
 
       {/* Subcategory chip */}
       {activeSubcategory && (
-        <span className={`${chipClass} border-primary bg-accent/10 text-accent dark:border-primary dark:bg-accent/10 dark:text-accent`}>
-          <span>Sub: {currentSubcategory?.name || activeSubcategory}</span>
+        <span className={`${chipClass} border-primary/60 bg-brand-tint text-accent dark:border-primary/50 dark:bg-primary/15 dark:text-primary`}>
+          <span>{currentSubcategory?.name || activeSubcategory}</span>
           <button
             type="button"
             aria-label="Remove subcategory filter"
             onClick={() => onRemoveFilter('subcategory')}
-            className="inline-flex min-h-10 min-w-10 items-center justify-center text-accent hover:text-accent dark:hover:text-main"
+            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-accent hover:bg-primary/15 dark:text-primary dark:hover:bg-primary/25"
           >
             <X className="h-3 w-3" />
           </button>
@@ -113,14 +117,14 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
         return (
           <span
             key={brandId}
-            className={`${chipClass} border-border bg-surface-soft text-main dark:border-border dark:bg-surface-elevated dark:text-main`}
+            className={`${chipClass} border-border bg-surface text-main dark:border-border dark:bg-surface-elevated dark:text-main`}
           >
             <span>Brand: {name}</span>
             <button
               type="button"
               aria-label={`Remove ${name} brand filter`}
               onClick={() => onRemoveFilter('brand', brandId)}
-              className="inline-flex min-h-10 min-w-10 items-center justify-center text-muted hover:text-main dark:hover:text-main"
+              className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted hover:bg-surface-soft hover:text-main dark:hover:bg-surface dark:hover:text-main"
             >
               <X className="h-3 w-3" />
             </button>
@@ -130,13 +134,28 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
 
       {/* Price filter chip */}
       {hasPriceFilter && (
-        <span className={`${chipClass} border-border bg-surface-soft text-main dark:border-border dark:bg-surface-elevated dark:text-main`}>
+        <span className={`${chipClass} border-border bg-surface text-main dark:border-border dark:bg-surface-elevated dark:text-main`}>
           <span>Price: {formatPrice(minPrice)} – {formatPrice(maxPrice)}</span>
           <button
             type="button"
             aria-label="Remove price filter"
             onClick={() => onRemoveFilter('price')}
-            className="inline-flex min-h-10 min-w-10 items-center justify-center text-muted hover:text-main dark:hover:text-main"
+            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted hover:bg-surface-soft hover:text-main dark:hover:bg-surface dark:hover:text-main"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </span>
+      )}
+
+      {/* On Sale chip */}
+      {isDealOnly && (
+        <span className={`${chipClass} border-warning/60 bg-warning/10 text-warning-ink dark:border-warning/60 dark:bg-warning/15 dark:text-warning-ink`}>
+          <span>On Sale</span>
+          <button
+            type="button"
+            aria-label="Remove on sale filter"
+            onClick={() => onRemoveFilter('deal')}
+            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-warning-ink hover:bg-warning/20 dark:hover:bg-warning/25"
           >
             <X className="h-3 w-3" />
           </button>
@@ -145,39 +164,42 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
 
       {/* In stock chip */}
       {inStockOnly && (
-        <span className={`${chipClass} border-success bg-success/10 text-success-ink dark:border-success dark:bg-success/10 dark:text-success-ink`}>
+        <span className={`${chipClass} border-success/60 bg-success/10 text-success-ink dark:border-success/60 dark:bg-success/15 dark:text-success-ink`}>
           <span>In stock</span>
           <button
             type="button"
             aria-label="Remove in-stock filter"
             onClick={() => onRemoveFilter('inStock')}
-            className="inline-flex min-h-10 min-w-10 items-center justify-center text-success-ink hover:text-success-ink dark:hover:text-main"
+            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-success-ink hover:bg-success/20 dark:hover:bg-success/25"
           >
             <X className="h-3 w-3" />
           </button>
         </span>
       )}
 
-      {/* Deals chip */}
-      {isDealOnly && (
-        <span className={`${chipClass} border-warning bg-warning/10 text-warning-ink dark:border-warning dark:bg-warning/10 dark:text-warning-ink`}>
-          <span>Deals</span>
+      {/* Specification chips */}
+      {specifications.map(([specName, specValue]) => (
+        <span
+          key={specName}
+          className={`${chipClass} border-border bg-surface text-main dark:border-border dark:bg-surface-elevated dark:text-main`}
+        >
+          <span>{specName}: {specValue}</span>
           <button
             type="button"
-            aria-label="Remove deals filter"
-            onClick={() => onRemoveFilter('deal')}
-            className="inline-flex min-h-10 min-w-10 items-center justify-center text-warning-ink hover:text-warning-ink dark:hover:text-main"
+            aria-label={`Remove ${specName} filter`}
+            onClick={() => onRemoveFilter('spec', specName)}
+            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted hover:bg-surface-soft hover:text-main dark:hover:bg-surface dark:hover:text-main"
           >
             <X className="h-3 w-3" />
           </button>
         </span>
-      )}
+      ))}
 
-      {/* Clear all link */}
+      {/* Clear all action */}
       <button
         type="button"
         onClick={onClearAll}
-        className="ml-auto text-xs font-semibold text-danger-ink dark:text-danger-ink hover:underline px-1 py-0.5"
+        className="ml-1 rounded-full px-2.5 py-1 text-xs font-semibold text-accent dark:text-primary hover:bg-brand-tint dark:hover:bg-primary/15 transition-colors"
       >
         Clear all
       </button>

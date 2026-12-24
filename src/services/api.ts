@@ -49,7 +49,59 @@ function token() {
   return pending;
 }
 
-export async function api<T>(path: `/api/${string}`, method: Method = 'GET', body?: unknown, signal?:AbortSignal): Promise<T> {
+export async function uploadMedia<T>(
+  path: `/api/${string}`,
+  file: File,
+  alt = '',
+  onProgress?: (percent: number) => void
+): Promise<T> {
+  const start = generation;
+  const csrfToken = await token();
+  const formData = new FormData();
+  formData.append('file', file);
+  if (alt.trim()) formData.append('alt', alt.trim());
+
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', path, true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.setRequestHeader('X-CSRF-Token', csrfToken);
+
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+
+    xhr.onerror = () => reject(new NetworkError());
+    xhr.onload = () => {
+      let data: unknown;
+      try {
+        data = xhr.responseText ? JSON.parse(xhr.responseText) : undefined;
+      } catch {
+        reject(new ApiError(xhr.status, 'Invalid response from the shop.'));
+        return;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(data as T);
+        return;
+      }
+      const message =
+        data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
+          ? (data as { error: string }).error
+          : 'Upload failed.';
+      if (generation === start && (xhr.status === 401 || (xhr.status === 403 && message === 'Invalid CSRF token'))) {
+        resetCsrf();
+        window.dispatchEvent(new CustomEvent('account-session-recheck', { detail: xhr.status === 403 ? 'csrf' : 'expired' }));
+      }
+      reject(new ApiError(xhr.status, message));
+    };
+    xhr.send(formData);
+  });
+}
+
+export async function api<T>(path: `/api/${string}`, method: Method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const start = generation;
   try {
     return await send<T>(path, method, body, method === 'GET' ? {} : { 'X-CSRF-Token': await token() }, signal);
