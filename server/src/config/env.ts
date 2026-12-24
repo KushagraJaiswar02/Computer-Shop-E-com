@@ -1,13 +1,22 @@
 import { MongoClient } from 'mongodb';
 import { z } from 'zod';
 
+const blockedProductionDatabases = new Set(['compshop_dev', 'compshop_test', 'test', 'admin', 'local', 'config']);
+
+function isDisallowedProductionDbName(dbName: string | undefined): boolean {
+  const normalized = dbName?.trim().toLowerCase();
+  if (!normalized) return true;
+  if (blockedProductionDatabases.has(normalized)) return true;
+  return /(?:^|[-_])(?:dev|test)$|^(?:dev|test)[-_]/.test(normalized);
+}
+
 function validMongoTransport(value: string, production: boolean): boolean {
   try {
     // Constructing the client validates driver syntax and options without opening a connection.
     const { options } = new MongoClient(value);
     if (options.tlsInsecure || options.tlsAllowInvalidCertificates || options.tlsAllowInvalidHostnames ||
         options.rejectUnauthorized === false || options.checkServerIdentity) return false;
-    if (production && !/^mongodb(?:\+srv)?:\/\/[^/?]+\/[^/?]+(?:\?|$)/i.test(value)) return false;
+    if (production && (!/^mongodb(?:\+srv)?:\/\/[^/?]+\/[^/?]+(?:\?|$)/i.test(value) || isDisallowedProductionDbName(options.dbName))) return false;
     if (options.readPreference.mode !== 'primary' || (options.writeConcern?.w !== undefined && options.writeConcern.w !== 'majority') ||
         options.writeConcern?.journal === false || (options.readConcern && options.readConcern.level !== 'majority')) return false;
     if (!production || options.tls) return true;
@@ -34,6 +43,7 @@ const schema = z.object({
   RAZORPAY_KEY_SECRET: z.string().regex(/^\S+$/).optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1).refine(value => value.trim() === value).optional(),
   NODE_ENV: z.enum(['development', 'test', 'production']),
+  RENDER: z.literal('true').optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   MONGODB_URI: z.string().min(1),
   SESSION_SECRET: z.string().regex(/^[0-9a-f]{64}$/i),
@@ -66,7 +76,10 @@ export function readEnvironment(source: NodeJS.ProcessEnv = process.env): Enviro
     if (source[key]?.trim()) throw new Error('Invalid server environment: ' + key);
   }
   if (source.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw new Error('Invalid server environment: NODE_TLS_REJECT_UNAUTHORIZED');
-  const result = schema.safeParse(source);
+  const result = schema.safeParse({
+    ...source,
+    FRONTEND_ORIGINS: source.FRONTEND_ORIGINS ?? (source.RENDER === 'true' ? source.RENDER_EXTERNAL_URL : undefined),
+  });
   if (!result.success) {
     const keys = new Set(result.error.issues.map(issue => issue.path[0]));
     throw new Error(`Invalid server environment: ${[...keys].join(', ')}`);

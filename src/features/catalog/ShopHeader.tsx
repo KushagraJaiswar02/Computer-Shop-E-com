@@ -1,26 +1,22 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Filter } from 'lucide-react';
+import { ArrowUpDown } from 'lucide-react';
 
 interface ShopHeaderProps {
   totalCount: number;
   sortBy: string;
   onSortChange: (newSort: string) => void;
-  activeFilterCount: number;
-  onOpenMobileFilters: () => void;
 }
 
 export const ShopHeader: React.FC<ShopHeaderProps> = ({
   totalCount,
   sortBy,
   onSortChange,
-  activeFilterCount,
-  onOpenMobileFilters,
 }) => {
   return (
     <div className="mb-4">
       {/* Small Breadcrumbs */}
-      <nav aria-label="Breadcrumb" className="mb-2">
+      <nav aria-label="Breadcrumb" className="mb-1.5">
         <ol className="flex items-center gap-1.5 text-[11px] font-sans text-muted dark:text-muted">
           <li>
             <Link to="/" className="hover:text-accent dark:hover:text-accent transition-colors">
@@ -32,52 +28,34 @@ export const ShopHeader: React.FC<ShopHeaderProps> = ({
         </ol>
       </nav>
 
-      {/* Compact Row: "Catalog" + count on left, Mobile Filters button + Sort on right */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border dark:border-border">
-        <div className="flex items-baseline gap-2 min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-main dark:text-main">
+      {/* Compact Row: "Catalog" + pill count on left, Sort pill on right */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-border/80 dark:border-border">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h1 className="text-2xl sm:text-[1.75rem] font-bold tracking-tight text-main dark:text-main">
             Catalog
           </h1>
-          <span className="text-xs sm:text-sm text-muted dark:text-muted font-medium">
-            ({totalCount} {totalCount === 1 ? 'product' : 'products'})
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface dark:bg-surface-elevated border border-border dark:border-border text-xs font-semibold text-muted dark:text-muted shadow-xs">
+            {totalCount} {totalCount === 1 ? 'product' : 'products'}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Mobile Filter Button */}
-          <button
-            type="button"
-            onClick={onOpenMobileFilters}
-            className="lg:hidden min-h-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border dark:border-border bg-surface dark:bg-surface text-xs font-semibold text-main dark:text-main hover:border-border dark:hover:border-border shadow-xs"
-            aria-label={`Open filters${activeFilterCount > 0 ? `, ${activeFilterCount} active` : ''}`}
+        <div className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-surface dark:bg-surface border border-border dark:border-border shadow-xs hover:border-control/60 transition-colors shrink-0">
+          <ArrowUpDown className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+          <label htmlFor="catalog-sort" className="hidden sm:inline text-xs text-muted dark:text-muted font-medium">
+            Sort:
+          </label>
+          <select
+            id="catalog-sort"
+            value={sortBy}
+            onChange={(e) => onSortChange(e.target.value)}
+            className="bg-transparent border-0 text-main dark:text-main text-xs font-semibold focus:outline-none cursor-pointer pr-1"
           >
-            <Filter className="w-3.5 h-3.5 text-muted dark:text-muted" />
-            <span>Filters</span>
-            {activeFilterCount > 0 && (
-              <span className="inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-primary text-on-primary text-[10px] font-bold">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-
-          {/* Sort Dropdown */}
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="catalog-sort" className="hidden sm:inline text-xs text-muted dark:text-muted font-medium">
-              Sort by:
-            </label>
-            <select
-              id="catalog-sort"
-              value={sortBy}
-              onChange={(e) => onSortChange(e.target.value)}
-              className="min-h-10 px-2.5 py-1.5 rounded-lg bg-surface dark:bg-surface border border-border dark:border-border text-main dark:text-main text-xs font-medium focus:outline-none focus:ring-1 focus:ring-focus shadow-xs"
-            >
-              <option value="featured">Recommended</option>
-              <option value="price-asc">Price: Low to High</option>
-              <option value="price-desc">Price: High to Low</option>
-              <option value="newest">Newest Releases</option>
-              <option value="discount">Biggest Discount</option>
-            </select>
-          </div>
+            <option value="featured">Recommended</option>
+            <option value="price-asc">Price: Low to High</option>
+            <option value="price-desc">Price: High to Low</option>
+            <option value="newest">Newest Releases</option>
+            <option value="discount">Biggest Discount</option>
+          </select>
         </div>
       </div>
     </div>

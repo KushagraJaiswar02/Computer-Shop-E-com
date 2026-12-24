@@ -10,10 +10,16 @@ export class ApiError extends Error {
 }
 
 type Account = InstanceType<typeof User>;
+
+export function canAccessAdmin(user: Pick<Account, 'role' | 'isActive'> | undefined): boolean {
+  return user?.isActive === true && user.role === 'admin';
+}
+
 function publicUser(user: Account) {
   return {
     id: user.id as string, name: user.name, email: user.email, role: user.role,
     isActive: user.isActive, emailVerified: user.emailVerified,
+    ...(canAccessAdmin(user) ? { capabilities: { adminPanel: true as const } } : {}),
   };
 }
 export type PublicUser = ReturnType<typeof publicUser>;

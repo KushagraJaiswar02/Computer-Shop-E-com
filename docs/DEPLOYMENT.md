@@ -1,0 +1,285 @@
+# Single-Host Production Deployment Guide
+
+This guide covers deploying **ComputerShop** on a single server using:
+- **Frontend**: React + Vite static production bundle (`dist/`)
+- **Backend**: Node.js + Express API (`server/dist/`) bound to `127.0.0.1:3001`
+- **Web Server & Reverse Proxy**: Caddy 2 (`deploy/Caddyfile`) handling automatic HTTPS, static SPA serving, and `/api/*` proxying
+- **Database**: MongoDB Atlas
+
+> **Note:** Local development continues to use Vite (`pnpm dev` with `/api` proxy in `vite.config.ts`) and `server/.env` configured from `server/.env.example`.
+
+---
+
+## 1. Prerequisites
+
+- A Linux host (e.g., Ubuntu 22.04/24.04 or Debian 12) with `sudo` access.
+- A domain name (e.g., `shop.example.com`) with DNS `A` (and optional `AAAA`) records pointing to the server's public IP.
+- Inbound firewall ports **80/tcp** (HTTP -> HTTPS redirect & ACME HTTP-01 challenge) and **443/tcp** (HTTPS) open.
+  - Keep port **3001/tcp** closed to the public internet; Express binds strictly to `127.0.0.1`.
+- Outbound HTTPS/TLS access to MongoDB Atlas (and Razorpay APIs if payment integration is enabled).
+
+---
+
+## 2. Install Node.js, pnpm, and Build Tools
+
+The backend requires **Node.js >= 22.18.0** (`server/package.json`) and uses `argon2` (a native dependency allowed in `pnpm-workspace.yaml`).
+
+```bash
+# Install build essentials (needed if argon2 compiles from source)
+sudo apt-get update && sudo apt-get install -y curl git build-essential python3
+
+# Install Node.js 22.x (NodeSource example for Debian/Ubuntu)
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+
+# Enable corepack / pnpm
+corepack enable
+corepack prepare pnpm@latest --activate
+
+node -v   # >= v22.18.0
+pnpm -v
+```
+
+---
+
+## 3. Install Caddy
+
+Install Caddy 2 using the official repository for Debian/Ubuntu:
+
+```bash
+sudo apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.types.deb' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo apt-get update && sudo apt-get install -y caddy
+caddy version
+```
+
+---
+
+## 4. Configure MongoDB Atlas
+
+1. Create a MongoDB Atlas cluster (M0/M2/M5 or dedicated replica set — Atlas clusters run as replica sets, which ComputerShop requires for checkout, inventory, payment, and refund transactions).
+2. In **Network Access**, add the server's public IP address to the IP Access List.
+3. In **Database Access**, create a dedicated database user scoped **only** to your target production database (avoid cluster-wide roles such as `atlasAdmin`).
+   - On startup and admin provisioning, the API runs:
+     - `hello` (`db.admin().command({ hello: 1 })` in `server/src/catalog/models.ts`)
+     - `createCollection`, `collMod` (schema validation), and `createIndex` across collections (`server/src/config/database.ts`, `server/src/app.ts`, `server/src/catalog/models.ts`, `server/src/cart/service.ts`, `server/src/orders/model.ts`, `server/src/payments/records.ts`, `server/src/auth/rateLimit.ts`, `server/src/config/session.ts`)
+     - `find`, `insert`, `update`, `remove`, and multi-document transactions (`adminProvisioning`, `users`, and runtime collections)
+   - **Preferred (least-privilege custom role)**: Create a custom Atlas role scoped strictly to `<database>` combining `readWrite@<database>` with **only** the `createCollection`, `collMod`, and `createIndex` actions on `<database>`.
+   - **Fallback**: Built-in `readWrite` + `dbAdmin` scoped strictly to `<database>` works if custom roles cannot be used, but `dbAdmin` is broader than needed because it also grants destructive actions (`dropDatabase`, `dropCollection`, `dropIndex`, `renameCollection`).
+4. Copy the connection string (`mongodb+srv://...`) and ensure it satisfies all production checks enforced by `server/src/config/env.ts`:
+   - Uses TLS (`mongodb+srv://` enables TLS automatically).
+   - Includes an explicit non-development, non-test database name in the path (e.g., `/compshop` — `compshop_dev`, `compshop-dev`, `test`, `dev`, `*_dev`, `*_test`, `*-dev`, `*-test`, `dev_*`, `dev-*`, `test_*`, and `test-*` are rejected when `NODE_ENV=production`).
+   - Specifies `readPreference=primary`, `w=majority`, `journal=true`, and `readConcernLevel=majority`.
+
+---
+
+## 5. Configure Production Environment Variables
+
+A template is provided at `deploy/.env.production.example`. Create `server/.env` on the production host (never commit `server/.env`):
+
+```bash
+cp deploy/.env.production.example server/.env
+chmod 600 server/.env
+```
+
+Generate a 64-character hex `SESSION_SECRET`:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+### Validated Production Variables (`server/src/config/env.ts`)
+
+| Variable | Required in Production | Description |
+| --- | --- | --- |
+| `NODE_ENV` | Yes | Must be `production`. |
+| `PORT` | No (default `3001`) | Loopback port Express listens on (`127.0.0.1`). |
+| `MONGODB_URI` | Yes | Atlas `mongodb+srv://` URI with DB name, TLS, `readPreference=primary`, `w=majority`, `journal=true`, `readConcernLevel=majority`. |
+| `FRONTEND_ORIGINS` | Yes | **Exactly one** `https://` origin matching your domain (e.g., `https://shop.example.com`). |
+| `SESSION_SECRET` | Yes | 64-character hex string used to sign session cookies. |
+| `SESSION_MAX_AGE_SECONDS` | No (default `28800`) | Session lifetime in seconds (8 hours by default). |
+| `SESSION_SAME_SITE` | No (default `lax`) | Session cookie `SameSite` policy (`lax`). |
+| `TRUST_PROXY` | Yes behind Caddy | Set to `127.0.0.1` so Express trusts `X-Forwarded-For` / `X-Forwarded-Proto` from local Caddy only. |
+| `RAZORPAY_MODE` | Optional group | If configuring Razorpay, all 4 Razorpay vars must be set together (`test` currently enforced). |
+| `RAZORPAY_KEY_ID` | Optional group | Razorpay key ID (`rzp_test_...`). |
+| `RAZORPAY_KEY_SECRET` | Optional group | Razorpay key secret. |
+| `RAZORPAY_WEBHOOK_SECRET` | Optional group | Distinct webhook signing secret. |
+
+> **Important:**
+> - Do **not** set `DEBUG`, `NODE_DEBUG`, `MONGODB_LOG_COMMAND`, `MONGODB_LOG_ALL`, or `NODE_TLS_REJECT_UNAUTHORIZED=0` in production — `server/src/config/env.ts` rejects startup if any of these are set.
+> - **Razorpay limitation:** `server/src/config/env.ts` currently supports **Razorpay Test Mode only** (`RAZORPAY_MODE=test`, `rzp_test_...`) and rejects live keys (`rzp_live_...`). Omit all four `RAZORPAY_*` variables to run without online payments, or configure Test Mode credentials.
+
+---
+
+## 6. Install Dependencies & Build Frontend + Backend
+
+From the repository root (e.g., `/opt/compshop`):
+
+```bash
+# 1. Install workspace dependencies strictly from pnpm-lock.yaml
+pnpm install --frozen-lockfile
+
+# 2. Verify native argon2 loads cleanly in the server workspace
+pnpm --filter @compshop/server exec node -e "import('argon2').then(() => console.log('argon2 ok'))"
+
+# 3. Build React + Vite frontend into ./dist
+pnpm build
+
+# 4. Compile TypeScript backend into ./server/dist
+pnpm --filter @compshop/server build
+```
+
+### Initial Database Seeding & Admin Provisioning (First Deploy Only)
+
+Run these once from `/opt/compshop` after `server/.env` is configured and Atlas is reachable:
+
+```bash
+pnpm --filter @compshop/server seed:categories
+```
+
+Create the first administrator using the production-only provisioning command (`provision:admin:prod`), confirming the exact production database name (the development `provision:admin` script remains locked to `NODE_ENV=development` and `compshop_dev`):
+
+```bash
+(
+  trap 'unset ADMIN_PASSWORD' EXIT
+  read -r -s -p "Admin password: " ADMIN_PASSWORD && echo
+  export ADMIN_PASSWORD
+  ADMIN_CONFIRM_DATABASE=compshop \
+  ADMIN_NAME="Store Admin" \
+  ADMIN_EMAIL="admin@shop.example.com" \
+  pnpm --filter @compshop/server provision:admin:prod
+)
+```
+
+`provision:admin:prod` uses the transactional `first-admin` guard in `server/src/auth/provisionAdmin.ts`, hashes the password with Argon2id, refuses `compshop_dev`, and refuses to overwrite or reset an existing administrator.
+
+---
+
+## 7. Configure Caddy (`deploy/Caddyfile`)
+
+`deploy/Caddyfile` is parameterized with two environment variables:
+- `SHOP_HOST`: your public domain (e.g., `shop.example.com`)
+- `SHOP_DIST`: absolute path to the built frontend `dist` directory (e.g., `/opt/compshop/dist`)
+
+It performs:
+- Compression (`encode zstd gzip`)
+- Reverse proxying `/api` and `/api/*` to `127.0.0.1:3001` (preserving paths, query strings, `Host`, `X-Forwarded-For`, and `X-Forwarded-Proto`)
+- Static file serving with React SPA fallback (`try_files {path} /index.html`)
+
+Copy `deploy/Caddyfile` into place (or reference it from `/etc/caddy/Caddyfile`) and set `SHOP_HOST` / `SHOP_DIST` in `/etc/caddy/caddy.env` or systemd override:
+
+```bash
+sudo cp deploy/Caddyfile /etc/caddy/Caddyfile
+```
+
+Example `/etc/systemd/system/caddy.service.d/override.conf`:
+
+```ini
+[Service]
+Environment="SHOP_HOST=shop.example.com"
+Environment="SHOP_DIST=/opt/compshop/dist"
+```
+
+Validate the Caddyfile before starting:
+
+```bash
+SHOP_HOST=shop.example.com SHOP_DIST=/opt/compshop/dist caddy validate --config /etc/caddy/Caddyfile
+```
+
+Ensure the `caddy` user can traverse and read `/opt/compshop/dist` (`chmod o+rx /opt/compshop /opt/compshop/dist`).
+
+---
+
+## 8. Run Backend as a Persistent Service (`systemd`)
+
+Create a dedicated non-root user (e.g., `compshop`) and a systemd unit `/etc/systemd/system/compshop-api.service` (verify the Node.js path with `command -v node` if not `/usr/bin/node`, and ensure `compshop` owns/reads `server/.env`):
+
+```ini
+[Unit]
+Description=ComputerShop Express API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=compshop
+Group=compshop
+WorkingDirectory=/opt/compshop/server
+ExecStart=/usr/bin/node --env-file-if-exists=.env dist/server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable and start the backend service:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now compshop-api
+sudo systemctl status compshop-api
+```
+
+Verify Express is listening only on loopback:
+
+```bash
+curl -fsS http://127.0.0.1:3001/api/health
+```
+
+---
+
+## 9. Start Caddy & Verify End-to-End
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now caddy
+sudo systemctl status caddy
+```
+
+Verify HTTPS routing and SPA fallback:
+
+```bash
+curl -fsS https://shop.example.com/api/health
+curl -I https://shop.example.com/
+```
+
+---
+
+## 10. Domain & HTTPS Architecture Notes
+
+- Caddy automatically obtains and renews Let's Encrypt TLS certificates for `{$SHOP_HOST}` once DNS resolves to the server and ports 80/443 are reachable.
+- Because Express receives plain HTTP from Caddy over `127.0.0.1:3001`, `TRUST_PROXY=127.0.0.1` is essential:
+  - Express reads `X-Forwarded-Proto: https` from Caddy and sets `req.secure = true`.
+  - `checkOrigin` (`server/src/auth/security.ts`) allows the HTTPS request and verifies `Origin` against `FRONTEND_ORIGINS`.
+  - Session cookies use `__Host-compshop.sid` with `secure: true`, `httpOnly: true`, `path: '/'`, and `sameSite: lax` (`server/src/config/session.ts`).
+
+---
+
+## 11. Updating and Redeploying
+
+To deploy a new release safely (`dist/`, `server/dist/`, `tsconfig.tsbuildinfo`, and `server/.env` are gitignored so local builds and production configuration do not conflict with `git pull`):
+
+```bash
+cd /opt/compshop
+
+# 1. Pull latest code
+git pull --ff-only
+
+# 2. Install any updated dependencies
+pnpm install --frozen-lockfile
+
+# 3. Rebuild frontend and backend
+pnpm build
+pnpm --filter @compshop/server build
+
+# 4. Restart the API and reload Caddy
+sudo systemctl restart compshop-api
+sudo systemctl reload caddy
+
+# 5. Verify health
+curl -fsS https://shop.example.com/api/health
+```

@@ -1,5 +1,5 @@
 import { api, ApiError } from './api';
-import type { Category, Product, StockStatus } from '../types';
+import type { Brand, Category, Product, StockStatus } from '../types';
 
 function invalid(): never { throw new Error('The shop returned invalid catalogue data.'); }
 function record(value: unknown): Record<string, unknown> {
@@ -27,7 +27,16 @@ export function product(value: unknown): Product {
     subcategoryName: optional(p.subcategoryName), series: optional(p.series),
     price: rupees(p.priceMinor), originalPrice: p.originalPriceMinor == null ? undefined : rupees(p.originalPriceMinor),
     discountPercent, isDeal: discountPercent > 0, stock: integer(p.stock), stockStatus: status as StockStatus,
-    isFeatured: p.isFeatured === true, images: list(p.images, string), createdAt: string(p.createdAt),
+    isFeatured: p.isFeatured === true, images: list(p.images, string),
+    ...(Array.isArray(p.media)
+      ? {
+          media: p.media.map(row => {
+            const item = record(row);
+            return { url: string(item.url), alt: optional(item.alt), mediaId: optional(item.mediaId) };
+          }),
+        }
+      : {}),
+    createdAt: string(p.createdAt),
     warrantyMonths: integer(p.warrantyMonths), shortDescription: string(p.shortDescription), description: string(p.description),
     attributes: list(p.attributes, row => {
       const attr = record(row);
@@ -67,4 +76,27 @@ export async function productsPage(params: URLSearchParams) {
   if (sort === 'rating') query.set('sort', 'featured');
   const data = record(await api(`/api/products?${query}`));
   return { products: list(data.products, product), total: integer(data.total), page: integer(data.page), limit: integer(data.limit) };
+}
+
+export async function brands(): Promise<Brand[]> {
+  const data = record(await api('/api/brands'));
+  return list(data.brands, row => {
+    const b = record(row);
+    const id = string(b.id);
+    return {
+      id,
+      slug: optional(b.slug) ?? id,
+      name: string(b.name),
+      description: optional(b.description) ?? '',
+      logoUrl: b.logoUrl == null ? undefined : string(b.logoUrl),
+      seriesList: Array.isArray(b.seriesList)
+        ? b.seriesList.map(s => {
+            const item = record(s);
+            const sid = string(item.id);
+            return { id: sid, slug: sid, brandId: id, name: string(item.name), description: optional(item.description) };
+          })
+        : [],
+      ...(typeof b.productCount === 'number' ? { productCount: b.productCount } : {}),
+    };
+  });
 }

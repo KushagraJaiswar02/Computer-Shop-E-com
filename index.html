@@ -2,20 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/brand/shop-mark.svg" />
+    <link rel="icon" type="image/png" href="/brand/shridhi-computech-logo.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hardware & Systems</title>
+    <title>Shridhi Computech</title>
     <meta name="description" content="Premier computer hardware retailer for gaming laptops, graphics cards, processors, memory, storage, and custom PC components." />
     <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <script>
-      (function() {
-        var saved;
-        try { saved = localStorage.getItem('compshop_theme'); } catch (e) {}
-        var dark = saved === 'dark' || (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        document.documentElement.classList.toggle('dark', dark);
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

@@ -3,7 +3,7 @@ import { ApiError } from '../auth/service.js';
 import { requireCsrf } from '../auth/security.js';
 import { emptyBody } from '../auth/validation.js';
 import { Catalog } from './service.js';
-import { createProduct, editProduct, createCategory, editCategory, publish, listing, adminListing, slug, stockAdjustment, inventoryHistoryQuery } from './validation.js';
+import { createBrand, createCategory, createProduct, editBrand, editCategory, editProduct, inventoryHistoryQuery, listing, adminListing, publish, slug, stockAdjustment } from './validation.js';
 
 export function publicCatalog(catalog: Catalog) {
   const api = Router();
@@ -20,6 +20,10 @@ export function publicCatalog(catalog: Catalog) {
   api.get('/categories/:slug', async (req, res) => {
     emptyBody.parse(req.query);
     res.json({ category: (await catalog.categoryTree(slug.parse(req.params.slug)))[0] });
+  });
+  api.get('/brands', async (req, res) => {
+    emptyBody.parse(req.query);
+    res.json({ brands: await catalog.listBrands(false) });
   });
   return api;
 }
@@ -64,6 +68,11 @@ export function adminCatalog(catalog: Catalog, authenticate: RequestHandler) {
     await catalog.setPublication(req.user!.id, slug.parse(req.params.slug), false, true);
     res.sendStatus(204);
   });
+  api.delete('/products/:slug/permanent', async (req, res) => {
+    emptyBody.parse(req.body);
+    await catalog.deleteProduct(req.user!.id, slug.parse(req.params.slug));
+    res.sendStatus(204);
+  });
   api.post('/products/:slug/stock', async (req, res) => {
     res.json(await catalog.adjustStock(req.user!.id, slug.parse(req.params.slug), stockAdjustment.parse(req.body)));
   });
@@ -76,6 +85,21 @@ export function adminCatalog(catalog: Catalog, authenticate: RequestHandler) {
   api.delete('/categories/:slug', async (req, res) => {
     emptyBody.parse(req.body);
     await catalog.deleteCategory(req.user!.id, slug.parse(req.params.slug));
+    res.sendStatus(204);
+  });
+  api.get('/brands', async (req, res) => {
+    emptyBody.parse(req.query);
+    res.json({ brands: await catalog.listBrands(true) });
+  });
+  api.post('/brands', async (req, res) => {
+    res.status(201).json({ brand: await catalog.createBrand(req.user!.id, createBrand.parse(req.body)) });
+  });
+  api.patch('/brands/:slug', async (req, res) => {
+    res.json({ brand: await catalog.editBrand(req.user!.id, slug.parse(req.params.slug), editBrand.parse(req.body)) });
+  });
+  api.delete('/brands/:slug', async (req, res) => {
+    emptyBody.parse(req.body);
+    await catalog.deleteBrand(req.user!.id, slug.parse(req.params.slug));
     res.sendStatus(204);
   });
   return api;

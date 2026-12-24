@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: compshop-owner-demo
+    runtime: node
+    plan: free
+    region: singapore
+    autoDeployTrigger: off
+    buildCommand: >-
+      unset NODE_ENV &&
+      npx --yes pnpm@11.25.0 install --frozen-lockfile --prod=false &&
+      npx --yes pnpm@11.25.0 build &&
+      npx --yes pnpm@11.25.0 --filter @compshop/server build
+    startCommand: cd server && node dist/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 24.x
+      - key: SKIP_INSTALL_DEPS
+        value: 'true'
+      - key: MONGODB_URI
+        sync: false
+      - key: SESSION_SECRET
+        sync: false

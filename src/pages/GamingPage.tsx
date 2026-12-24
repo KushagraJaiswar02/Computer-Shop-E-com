@@ -75,7 +75,7 @@ export function GamingPage() {
         </div>
         <div className="gaming-hero-image">
           {laptopImage && <img src={laptopImage} alt="Gaming laptop from the existing catalogue" fetchPriority="high"/>}
-          <div className="gaming-image-caption"><span>ComputerShop</span><span>Gaming hardware</span></div>
+          <div className="gaming-image-caption"><span>Shridhi Computech</span><span>Gaming hardware</span></div>
         </div>
       </section>
 

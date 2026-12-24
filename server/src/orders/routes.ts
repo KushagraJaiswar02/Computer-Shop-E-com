@@ -12,7 +12,7 @@ import { Orders } from './service.js';
 const integer = z.string().regex(/^[1-9]\d{0,4}$/).transform(Number);
 const pagination = z.strictObject({ page:integer.default(1), limit:integer.pipe(z.number().max(100)).default(20) });
 const adminList = z.strictObject({ page:integer.default(1), limit:integer.pipe(z.number().max(100)).default(20),
-  q:z.string().trim().min(1).max(100).optional(), status:z.enum(['awaiting_payment','confirmed','processing','shipped','delivered','cancelled','expired','returned']).optional(),
+  q:z.string().trim().min(1).max(100).optional(), status:z.enum(['awaiting_payment','received','confirmed','processing','dispatched','shipped','delivered','cancelled','expired','returned']).optional(),
   paymentStatus:z.enum(['pending','paid','cash_collected','cancelled','expired']).optional(),
   from:z.iso.date().optional(), to:z.iso.date().optional(), sort:z.enum(['date-desc','date-asc','total-desc','total-asc']).default('date-desc'),
 }).refine(value => !value.from || !value.to || value.from <= value.to);
@@ -75,7 +75,7 @@ export function orderRouter(orders: Orders, authenticate: RequestHandler, admin:
     });
   }
   if (admin) api.patch('/:id/status',async (req,res) => {
-    const {action} = z.strictObject({ action:z.enum(['processing','shipped','delivered']) }).parse(req.body);
+    const {action} = z.strictObject({ action:z.enum(['received','processing','dispatched','shipped','delivered']) }).parse(req.body);
     res.json({ order:await orders.fulfil(z.uuid().parse(req.params.id),action,req.user!.id) });
   });
   if (admin) api.post('/:id/cancel',limit,async (req,res) => {

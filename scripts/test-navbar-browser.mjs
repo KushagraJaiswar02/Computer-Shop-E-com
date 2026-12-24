@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { storeBrowser } from './store-browser.mjs';
+import { provisionFirstAdmin } from '../server/dist/auth/provisionAdmin.js';
 
 const widths = [320, 375, 390, 430, 768, 1024, 1280, 1440];
 const product = {
@@ -17,6 +18,33 @@ const assertFits = async (page, width) => {
   const actual = await page.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(actual <= width + 1, `${width}px viewport has horizontal overflow (${actual}px)`);
 };
+
+test('admin navbar link follows the verified session on desktop and mobile', async t => {
+  const { page, go, connection } = await storeBrowser(t);
+  const credentials = { name: 'Navbar Admin', email: 'navbar-admin@example.test', password: randomUUID() + randomUUID() };
+  await provisionFirstAdmin(connection, credentials);
+
+  await go('/login');
+  const adminLink = page.getByRole('link', { name: 'Admin panel', exact: true });
+  await page.locator('input[name=email]').fill(credentials.email);
+  assert.equal(await adminLink.count(), 0, 'guests have no admin entry');
+  await page.locator('input[name=password]').fill(credentials.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await adminLink.waitFor();
+  await adminLink.click();
+  await page.waitForURL('**/admin');
+  await page.locator('.admin-app').first().waitFor();
+
+  await page.setViewportSize({ width: 320, height: 850 });
+  await go('/shop');
+  await page.locator('.mobile-topbar').getByRole('link', { name: 'Admin panel' }).waitFor();
+  await assertFits(page, 320);
+
+  await connection.collection('users').updateOne({ email: credentials.email }, { $set: { role: 'customer' } });
+  await go('/shop');
+  await page.getByText('Signed in as Navbar Admin', { exact: true }).waitFor({ state: 'attached' });
+  assert.equal(await adminLink.count(), 0, 'a refreshed session without admin access has no admin entry');
+});
 
 test('unified navbar navigation, account menu, search and responsive layout', async t => {
   const { page, go, origin, ctx } = await storeBrowser(t);

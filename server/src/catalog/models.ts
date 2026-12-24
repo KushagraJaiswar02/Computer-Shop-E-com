@@ -1,8 +1,9 @@
 import type { Db } from 'mongodb';
 import { MongoServerError } from 'mongodb';
-import { maxStock, type CategoryInput, type ProductInput } from './validation.js';
+import { maxStock, type BrandInput, type CategoryInput, type ProductInput } from './validation.js';
 
 export type CategoryRow = Omit<CategoryInput, 'slug'> & { _id: string; revision: number };
+export type BrandRow = Omit<BrandInput, 'slug'> & { _id: string; createdAt: Date; updatedAt: Date };
 export type ProductRow = Omit<ProductInput, 'slug'> & {
   _id: string; stock: number; reserved?: number; published: boolean; archived: boolean; discountPercent: number; createdAt: Date; updatedAt: Date;
 };
@@ -31,12 +32,26 @@ export async function prepareCatalog(db: Db) {
   await db.collection('products').createIndex({ sku: 1 }, { unique: true });
   await db.collection('products').createIndex({ published: 1, archived: 1, categoryId: 1, subcategoryId: 1 });
   await db.collection('categories').createIndex({ parentId: 1, name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+  await db.collection('brands').createIndex({ name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+  await db.collection('mediaAssets').createIndex({ createdAt: -1, _id: -1 });
   await db.collection('catalogAudit').createIndex({ target: 1, at: -1 });
 }
 
 export function publicCategory(c: CategoryRow) {
   return { id: c._id, slug: c._id, name: c.name, parentId: c.parentId, description: c.description,
     iconName: c.iconName, image: c.image, featuredTechSpecs: c.featuredTechSpecs, order: c.order };
+}
+
+export function publicBrand(b: BrandRow, productCount?: number) {
+  return {
+    id: b._id,
+    slug: b._id,
+    name: b.name,
+    description: b.description,
+    logoUrl: b.logoUrl,
+    seriesList: b.seriesList,
+    ...(productCount !== undefined ? { productCount } : {}),
+  };
 }
 
 export function publicProduct(p: ProductRow, names: Map<string,string>) {
@@ -46,6 +61,6 @@ export function publicProduct(p: ProductRow, names: Map<string,string>) {
     subcategoryName: p.subcategoryId ? names.get(p.subcategoryId) : undefined, series: p.series,
     priceMinor: p.priceMinor, originalPriceMinor: p.originalPriceMinor, currency: 'INR', discountPercent: p.discountPercent,
     stock: p.stock, stockStatus, shortDescription: p.shortDescription, description: p.description,
-    images: p.images, attributes: p.attributes, warrantyMonths: p.warrantyMonths, isFeatured: p.isFeatured,
+    images: p.images, ...(p.media ? { media: p.media } : {}), attributes: p.attributes, warrantyMonths: p.warrantyMonths, isFeatured: p.isFeatured,
     createdAt: p.createdAt.toISOString() };
 }

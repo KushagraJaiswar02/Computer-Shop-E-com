@@ -1,7 +1,7 @@
 [
   {
     "id": "laptops",
-    "name": "Laptops & Portables",
+    "name": "Laptops",
     "slug": "laptops",
     "description": "Gaming laptops, creator workstations, and lightweight business notebooks.",
     "iconName": "Laptop",
@@ -96,18 +96,13 @@
     "image": "https://images.unsplash.com/photo-1562976540-1502c2145186?auto=format&fit=crop&w=800&q=80",
     "subcategories": [
       {
-        "id": "ddr5-desktop",
-        "name": "Desktop DDR5",
-        "slug": "ddr5-desktop"
-      },
-      {
-        "id": "ddr4-desktop",
-        "name": "Desktop DDR4",
-        "slug": "ddr4-desktop"
+        "id": "desktop-ram",
+        "name": "Desktop RAM",
+        "slug": "desktop-ram"
       },
       {
         "id": "laptop-ram",
-        "name": "Laptop SO-DIMM",
+        "name": "Laptop RAM",
         "slug": "laptop-ram"
       }
     ],
@@ -122,24 +117,24 @@
     "id": "storage-ssd",
     "name": "Storage & SSDs",
     "slug": "storage-ssd",
-    "description": "Fast PCIe Gen4 & Gen5 NVMe M.2 solid state drives and SATA SSDs.",
+    "description": "Harddisks, SSDs, and pendrives for internal upgrades and portable external storage.",
     "iconName": "Database",
     "image": "https://images.unsplash.com/photo-1597872200969-2b65d56bd16b?auto=format&fit=crop&w=800&q=80",
     "subcategories": [
       {
-        "id": "nvme-m2",
-        "name": "PCIe NVMe M.2 SSDs",
-        "slug": "nvme-m2"
+        "id": "hard-disk",
+        "name": "Harddisk",
+        "slug": "hard-disk"
       },
       {
-        "id": "sata-ssd",
-        "name": "2.5\" SATA SSDs",
-        "slug": "sata-ssd"
+        "id": "ssd",
+        "name": "SSD",
+        "slug": "ssd"
       },
       {
-        "id": "external-ssd",
-        "name": "Portable External SSDs",
-        "slug": "external-ssd"
+        "id": "pendrive",
+        "name": "Pendrive",
+        "slug": "pendrive"
       }
     ],
     "featuredTechSpecs": [
@@ -153,19 +148,24 @@
     "id": "motherboards",
     "name": "Motherboards",
     "slug": "motherboards",
-    "description": "Socket AM5 and LGA1700 motherboards with PCIe 5.0, Wi-Fi 6E/7, and robust power delivery.",
+    "description": "Intel, AMD, and server motherboards with PCIe 5.0, Wi-Fi 6E/7, and robust power delivery.",
     "iconName": "Server",
     "image": "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=800&q=80",
     "subcategories": [
       {
         "id": "intel-boards",
-        "name": "Intel LGA1700 Motherboards",
+        "name": "Intel",
         "slug": "intel-boards"
       },
       {
         "id": "amd-boards",
-        "name": "AMD AM5 Motherboards",
+        "name": "AMD",
         "slug": "amd-boards"
+      },
+      {
+        "id": "server-boards",
+        "name": "Server",
+        "slug": "server-boards"
       }
     ],
     "featuredTechSpecs": [
@@ -179,23 +179,28 @@
     "id": "monitors",
     "name": "Monitors & Displays",
     "slug": "monitors",
-    "description": "High-refresh OLED, Fast-IPS, and curved gaming monitors for work and play.",
+    "description": "Professional, gaming, curved, and creator displays for work and play.",
     "iconName": "Monitor",
     "image": "https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?auto=format&fit=crop&w=800&q=80",
     "subcategories": [
       {
+        "id": "professional-monitors",
+        "name": "Professional",
+        "slug": "professional-monitors"
+      },
+      {
         "id": "gaming-monitors",
-        "name": "High-Refresh Gaming Monitors",
+        "name": "Gaming",
         "slug": "gaming-monitors"
       },
       {
-        "id": "ultrawide-monitors",
-        "name": "Curved & Ultrawide",
-        "slug": "ultrawide-monitors"
+        "id": "curved-monitors",
+        "name": "Curved",
+        "slug": "curved-monitors"
       },
       {
         "id": "creator-monitors",
-        "name": "Color-Accurate Displays",
+        "name": "Creator",
         "slug": "creator-monitors"
       }
     ],
