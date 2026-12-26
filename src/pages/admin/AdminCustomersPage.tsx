@@ -1,16 +1,74 @@
 import { useEffect,useRef,useState } from 'react';
 import { Link,useSearchParams } from 'react-router-dom';
-import { Search, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  History,
+  Info,
+  Mail,
+  RefreshCw,
+  Search,
+  Shield,
+  ShoppingBag,
+  Users,
+} from 'lucide-react';
 import { api } from '../../services/api';
 import { amount,useLoad } from '../../features/checkout/Orders';
-import { AdminButton,AdminModal,EmptyState,Field,LoadingSkeleton,PageHeading,PaginationBar,Panel,StatusBadge } from './AdminUi';
+import { AdminButton,AdminModal,EmptyState,Field,LoadingSkeleton,PageHeading,PaginationBar,Panel,StatusBadge,type StatusTone } from './AdminUi';
 
 type Customer={id:string;name:string;email:string;role:string;isActive:boolean;createdAt:string;orderCount:number;mostRecentOrder?:string};
 type Summary={totalOrders:number;deliveredCount:number;capturedMinor:number;refundedMinor:number;netCapturedMinor:number;incompleteCount:number;mostRecentOrder:string|null};
 type Activity={id:string;createdAt:string;status:string;paymentStatus:string;totalMinor:number;currency:string;capturedMinor:number|null;refundedMinor:number|null;pendingMinor:number|null;refundStatus?:string};
 type Audit={actorId:string;action:string;reason:string;previousActive:boolean;newActive:boolean;at:string};
 const date=(value?:string|null)=>value ? new Date(value).toLocaleString() : 'Not recorded';
+const shortDate=(value?:string|null)=>value ? new Date(value).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : 'Not recorded';
 const errorText=(error:unknown)=>error instanceof Error ? error.message : 'The request failed.';
+const initials=(name:string)=>{
+  const parts=name.trim().split(/\s+/).filter(Boolean);
+  if(parts.length===0)return '?';
+  if(parts.length===1)return parts[0].slice(0,2).toUpperCase();
+  return (parts[0][0]+parts[parts.length-1][0]).toUpperCase();
+};
+const orderTone=(status:string):StatusTone=>{
+  const s=status.toLowerCase();
+  if(['delivered','completed','paid','captured'].includes(s))return 'success';
+  if(['cancelled','failed','refunded'].includes(s))return 'danger';
+  if(['pending','processing','partially_refunded'].includes(s))return 'warning';
+  if(['shipped','confirmed','placed'].includes(s))return 'info';
+  return 'neutral';
+};
+const humanize=(value:string)=>value.replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+
+function CopyIdChip({value,label}:{value:string;label:string}) {
+  const [copied,setCopied]=useState(false);
+  const timer=useRef<number|null>(null);
+  useEffect(()=>()=>{if(timer.current)window.clearTimeout(timer.current);},[]);
+  function copy() {
+    navigator.clipboard?.writeText(value).then(()=>{
+      setCopied(true);
+      if(timer.current)window.clearTimeout(timer.current);
+      timer.current=window.setTimeout(()=>setCopied(false),1800);
+    }).catch(()=>undefined);
+  }
+  return (
+    <button
+      type="button"
+      className={`au-od-copy ${copied?'copied':''}`}
+      onClick={copy}
+      title={`Copy ${label}`}
+      aria-label={copied?`${label} copied`:`Copy ${label}`}
+    >
+      <span>{value}</span>
+      {copied?<Check size={13}/>:<Copy size={13}/>}
+    </button>
+  );
+}
+
 function CustomerDetail({id,close,changed}:{id:string;close:()=>void;changed:()=>void}) {
   const [orderPage,setOrderPage]=useState(1),[auditPage,setAuditPage]=useState(1),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const lock=useRef(false),path=`/api/admin/customers/${encodeURIComponent(id)}` as const;
@@ -26,22 +84,278 @@ function CustomerDetail({id,close,changed}:{id:string;close:()=>void;changed:()=
     try{await api(`/api/admin/customer-security/${encodeURIComponent(id)}/${action}`,'POST',{reason:reason.trim()});setNotice(`Customer ${action==='suspend'?'suspended':'reactivated'}.`);setReason('');reload();reloadAudit();changed();}
     catch(e){setError(errorText(e));reload();reloadAudit();changed();}finally{lock.current=false;setBusy(false);}
   }
+  function refreshAll() {
+    reload();
+    reloadActivity();
+    reloadAudit();
+  }
   return <AdminModal title="Customer details" onClose={()=>{if(!busy)close();}} wide>
-    {detailError && <p role="alert">{detailError} <AdminButton onClick={reload}>Retry</AdminButton></p>}{!data && !detailError && <p>Loading customer…</p>}
-    {data && <div className="au-stack"><Panel title="Account"><p>{data.customer.name} · {data.customer.email}</p><p>{id} · <StatusBadge tone={data.customer.isActive?'success':'danger'} dot>{data.customer.isActive?'Active':'Suspended'}</StatusBadge> · Registered {date(data.customer.createdAt)}</p>
-      {data.securityActionsEnabled ? <><Field label="Account action reason"><textarea maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></Field><AdminButton disabled={busy} variant="danger" onClick={()=>void changeStatus()}>{busy?'Saving…':data.customer.isActive?'Suspend customer':'Reactivate customer'}</AdminButton></> : <p>Account changes are unavailable in this environment.</p>}
-      {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}</Panel>
-      <Panel title="Financial summary"><p>{data.summary.totalOrders} orders · {data.summary.deliveredCount} delivered and paid · Latest {date(data.summary.mostRecentOrder)}</p>
-        <p>Captured {amount(data.summary.capturedMinor)} · Processed refunds {amount(data.summary.refundedMinor)} · Net captured {amount(data.summary.netCapturedMinor)}</p>
-        <p>Captured totals include matching captured payments on cancelled orders. Processed refunds are deducted separately. Pending or failed attempts are excluded.</p>
-        {data.summary.incompleteCount>0 && <p role="status">{data.summary.incompleteCount} orders have missing or inconsistent payment/refund records. Totals are incomplete.</p>}</Panel>
-      <Panel title="Order activity">{activityError && <p role="alert">{activityError} <AdminButton onClick={reloadActivity}>Retry</AdminButton></p>}{!activity && !activityError && <p>Loading orders…</p>}{activity?.orders.length===0 && <p>No orders.</p>}
-        {activity?.orders.map(order=><div className="au-panel" key={order.id}><Link className="au-link" to={`/admin/orders?order=${encodeURIComponent(order.id)}`}>{order.id}</Link><p>{date(order.createdAt)} · Order {order.status} · Payment {order.paymentStatus}</p>
-          <p>Order total {amount(order.totalMinor)} {order.currency} · Captured {order.capturedMinor===null?'Not recorded':amount(order.capturedMinor)} · Refunded {order.refundedMinor===null?'Not recorded':amount(order.refundedMinor)} · Pending {order.pendingMinor===null?'Not applicable':amount(order.pendingMinor)}</p><p>Refund status {order.refundStatus ?? 'Not recorded'}</p></div>)}
-        {activity && <PaginationBar page={orderPage} total={activity.total} label="orders" onPageChange={setOrderPage}/>}</Panel>
-      <Panel title="Account action history">{auditError && <p role="alert">{auditError} <AdminButton onClick={reloadAudit}>Retry</AdminButton></p>}{!audit && !auditError && <p>Loading history…</p>}{audit?.events.length===0 && <p>No account actions recorded.</p>}
-        {audit?.events.map((event,index)=><div className="au-panel" key={`${event.at}-${index}`}><p>{event.action} · Administrator {event.actorId} · {date(event.at)}</p><p>{event.previousActive?'Active':'Suspended'} → {event.newActive?'Active':'Suspended'} · {event.reason}</p></div>)}{audit && <PaginationBar page={auditPage} total={audit.total} label="events" onPageChange={setAuditPage}/>}</Panel>
-    </div>}
+    <div className="au-od-shell">
+      {detailError && (
+        <div className="au-od-banner danger" role="alert">
+          <span className="au-od-banner-lead"><AlertTriangle size={16}/><span>{detailError}</span></span>
+          <AdminButton size="sm" onClick={reload}>Retry</AdminButton>
+        </div>
+      )}
+      {!data && !detailError && <LoadingSkeleton rows={4} label="Loading customer"/>}
+      {data && <>
+        <section className="au-od-hero" aria-label="Customer overview">
+          <div className="au-cd-hero-top">
+            <div className="au-cd-identity">
+              <div className="au-od-avatar au-cd-avatar" aria-hidden="true">{initials(data.customer.name)}</div>
+              <div className="au-cd-identity-text">
+                <div className="au-cd-name-row">
+                  <strong className="au-cd-name">{data.customer.name}</strong>
+                  <StatusBadge tone={data.customer.isActive?'success':'danger'} dot>
+                    {data.customer.isActive?'Active':'Suspended'}
+                  </StatusBadge>
+                  <StatusBadge tone="neutral">{humanize(data.customer.role)}</StatusBadge>
+                </div>
+                <div className="au-cd-meta-row">
+                  <span className="au-cd-meta-item"><Mail size={13}/>{data.customer.email}</span>
+                  <span className="au-cd-meta-item" title={date(data.customer.createdAt)}>
+                    <Calendar size={13}/>Registered {date(data.customer.createdAt)}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="au-cd-hero-actions">
+              <CopyIdChip value={id} label="customer ID"/>
+              <AdminButton size="sm" aria-label="Refresh customer details" onClick={refreshAll} title="Refresh">
+                <RefreshCw size={13}/> Refresh
+              </AdminButton>
+            </div>
+          </div>
+
+          <div className="au-od-metrics">
+            <div className="au-od-metric">
+              <span className="au-od-metric-label">Net captured</span>
+              <span className="au-od-metric-value lg">{amount(data.summary.netCapturedMinor)}</span>
+              <span className="au-od-metric-sub au-num">Captured {amount(data.summary.capturedMinor)}</span>
+            </div>
+            <div className="au-od-metric">
+              <span className="au-od-metric-label">Orders</span>
+              <span className="au-od-metric-value lg">{data.summary.totalOrders}</span>
+              <span className="au-od-metric-sub au-num">{data.summary.deliveredCount} delivered and paid</span>
+            </div>
+            <div className="au-od-metric">
+              <span className="au-od-metric-label">Processed refunds</span>
+              <span className="au-od-metric-value lg">{amount(data.summary.refundedMinor)}</span>
+              <span className="au-od-metric-sub">Deducted separately</span>
+            </div>
+            <div className="au-od-metric">
+              <span className="au-od-metric-label">Latest order</span>
+              <span className="au-od-metric-value" title={date(data.summary.mostRecentOrder)}>
+                {shortDate(data.summary.mostRecentOrder)}
+              </span>
+              <span className="au-od-metric-sub">
+                {data.summary.mostRecentOrder ? new Date(data.summary.mostRecentOrder).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}) : 'No order history'}
+              </span>
+            </div>
+          </div>
+
+          <p className="au-cd-footnote">
+            <Info size={13}/>
+            <span>Captured totals include matching captured payments on cancelled orders. Processed refunds are deducted separately. Pending or failed attempts are excluded.</span>
+          </p>
+        </section>
+
+        {data.summary.incompleteCount>0 && (
+          <div className="au-od-banner warning" role="status">
+            <span className="au-od-banner-lead">
+              <AlertTriangle size={16}/>
+              <span>{data.summary.incompleteCount} orders have missing or inconsistent payment/refund records. Totals are incomplete.</span>
+            </span>
+          </div>
+        )}
+
+        {error && (
+          <div className="au-od-banner danger" role="alert">
+            <span className="au-od-banner-lead"><AlertTriangle size={16}/><span>{error}</span></span>
+          </div>
+        )}
+        {notice && (
+          <div className="au-od-banner success" role="status">
+            <span className="au-od-banner-lead"><CheckCircle2 size={16}/><span>{notice}</span></span>
+          </div>
+        )}
+
+        {data.securityActionsEnabled ? (
+          <section className="au-od-card" aria-label="Account controls">
+            <div className="au-od-card-head">
+              <div className="au-od-card-title">
+                <span className="au-od-card-icon"><Shield size={15}/></span>
+                <span>Account controls</span>
+              </div>
+              <StatusBadge tone={data.customer.isActive?'success':'danger'} dot>
+                {data.customer.isActive?'Currently active':'Currently suspended'}
+              </StatusBadge>
+            </div>
+            <div className="au-cd-security-form">
+              <Field label="Account action reason" help="Recorded in the account action history and required before changing status.">
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  placeholder={data.customer.isActive?'Explain why this account is being suspended…':'Explain why this account is being reactivated…'}
+                  value={reason}
+                  onChange={e=>setReason(e.target.value)}
+                />
+              </Field>
+              <div className="au-cd-security-actions">
+                <span className="au-muted au-num" style={{fontSize:'var(--text-xs)'}}>{reason.length}/500</span>
+                <AdminButton
+                  disabled={busy}
+                  variant={data.customer.isActive?'danger':'primary'}
+                  onClick={()=>void changeStatus()}
+                >
+                  {busy?'Saving…':data.customer.isActive?'Suspend customer':'Reactivate customer'}
+                </AdminButton>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <div className="au-cd-env-note" role="note">
+            <Shield size={15}/>
+            <span>Account changes are unavailable in this environment.</span>
+          </div>
+        )}
+
+        <section className="au-od-card" aria-label="Order activity">
+          <div className="au-od-card-head">
+            <div className="au-od-card-title">
+              <span className="au-od-card-icon"><ShoppingBag size={15}/></span>
+              <span>Order activity</span>
+            </div>
+            {activity && <StatusBadge tone="neutral">{activity.total} {activity.total===1?'order':'orders'}</StatusBadge>}
+          </div>
+          {activityError && (
+            <div className="au-od-banner danger" role="alert">
+              <span className="au-od-banner-lead"><AlertTriangle size={16}/><span>{activityError}</span></span>
+              <AdminButton size="sm" onClick={reloadActivity}>Retry</AdminButton>
+            </div>
+          )}
+          {!activity && !activityError && <LoadingSkeleton rows={2} label="Loading orders"/>}
+          {activity?.orders.length===0 && (
+            <div className="au-cd-empty">
+              <span className="au-cd-empty-icon" aria-hidden="true"><ShoppingBag size={18}/></span>
+              <div>
+                <strong>No orders yet</strong>
+                <p>Orders placed by this customer will appear here.</p>
+              </div>
+            </div>
+          )}
+          {!!activity?.orders.length && (
+            <div className="au-cd-list">
+              {activity.orders.map(order=>(
+                <article className="au-od-subcard" key={order.id}>
+                  <div className="au-od-subcard-top">
+                    <div className="au-cd-order-id">
+                      <Link className="au-link au-cd-order-link" to={`/admin/orders?order=${encodeURIComponent(order.id)}`}>
+                        <span className="au-od-sku">{order.id}</span>
+                        <ExternalLink size={12}/>
+                      </Link>
+                      <span className="au-od-event-time">{date(order.createdAt)}</span>
+                    </div>
+                    <div className="au-od-badges">
+                      <StatusBadge tone={orderTone(order.status)} dot>{humanize(order.status)}</StatusBadge>
+                      <StatusBadge tone={orderTone(order.paymentStatus)}>Payment: {humanize(order.paymentStatus)}</StatusBadge>
+                    </div>
+                  </div>
+                  <div className="au-cd-order-grid">
+                    <div className="au-od-kv">
+                      <small>Order total</small>
+                      <span className="au-cd-kv-strong">{amount(order.totalMinor)} {order.currency}</span>
+                    </div>
+                    <div className="au-od-kv">
+                      <small>Captured</small>
+                      <span>{order.capturedMinor===null?'Not recorded':amount(order.capturedMinor)}</span>
+                    </div>
+                    <div className="au-od-kv">
+                      <small>Refunded</small>
+                      <span>{order.refundedMinor===null?'Not recorded':amount(order.refundedMinor)}</span>
+                    </div>
+                    <div className="au-od-kv">
+                      <small>Pending</small>
+                      <span>{order.pendingMinor===null?'Not applicable':amount(order.pendingMinor)}</span>
+                    </div>
+                    <div className="au-od-kv">
+                      <small>Refund status</small>
+                      <span>{order.refundStatus ? humanize(order.refundStatus) : 'Not recorded'}</span>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+          {activity && (
+            <div className="au-cd-card-foot">
+              <PaginationBar page={orderPage} total={activity.total} label="orders" onPageChange={setOrderPage}/>
+            </div>
+          )}
+        </section>
+
+        <section className="au-od-card" aria-label="Account action history">
+          <div className="au-od-card-head">
+            <div className="au-od-card-title">
+              <span className="au-od-card-icon"><History size={15}/></span>
+              <span>Account action history</span>
+            </div>
+            {audit && <StatusBadge tone="neutral">{audit.total} {audit.total===1?'event':'events'}</StatusBadge>}
+          </div>
+          {auditError && (
+            <div className="au-od-banner danger" role="alert">
+              <span className="au-od-banner-lead"><AlertTriangle size={16}/><span>{auditError}</span></span>
+              <AdminButton size="sm" onClick={reloadAudit}>Retry</AdminButton>
+            </div>
+          )}
+          {!audit && !auditError && <LoadingSkeleton rows={2} label="Loading history"/>}
+          {audit?.events.length===0 && (
+            <div className="au-cd-empty">
+              <span className="au-cd-empty-icon" aria-hidden="true"><History size={18}/></span>
+              <div>
+                <strong>No account actions recorded</strong>
+                <p>Account suspensions and reactivations will be logged here.</p>
+              </div>
+            </div>
+          )}
+          {!!audit?.events.length && (
+            <div className="au-od-timeline">
+              {audit.events.map((event,index)=>{
+                const tone=event.newActive?'success':'danger';
+                return (
+                  <div className="au-od-event" key={`${event.at}-${index}`}>
+                    <div className="au-od-event-rail" aria-hidden="true">
+                      <span className={`au-od-event-dot ${tone}`}/>
+                      <span className="au-od-event-line"/>
+                    </div>
+                    <div className="au-od-event-body">
+                      <div className="au-od-event-head">
+                        <strong>{humanize(event.action)}</strong>
+                        <span className="au-od-event-time">{date(event.at)}</span>
+                      </div>
+                      <div className="au-od-event-meta">
+                        <span className="au-od-transition">
+                          {event.previousActive?'Active':'Suspended'}
+                          <ArrowRight size={11}/>
+                          {event.newActive?'Active':'Suspended'}
+                        </span>
+                        <span>Administrator <span className="au-od-sku">{event.actorId}</span></span>
+                      </div>
+                      {event.reason && <p className="au-od-event-reason">{event.reason}</p>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {audit && (
+            <div className="au-cd-card-foot">
+              <PaginationBar page={auditPage} total={audit.total} label="events" onPageChange={setAuditPage}/>
+            </div>
+          )}
+        </section>
+      </>}
+    </div>
   </AdminModal>;
 }
 export function AdminCustomersPage() {
