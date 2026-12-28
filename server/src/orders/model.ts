@@ -13,14 +13,14 @@ export const checkoutInput = z.strictObject({
   paymentMethod: z.literal('online'), shippingAddress: address,
 });
 export type Checkout = z.infer<typeof checkoutInput>;
-export type Status = 'awaiting_payment' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'expired' | 'returned';
+export type Status = 'awaiting_payment' | 'received' | 'confirmed' | 'processing' | 'dispatched' | 'shipped' | 'delivered' | 'cancelled' | 'expired' | 'returned';
 export type Line = { productId: string; sku: string; name: string; quantity: number; unitPriceMinor: number; lineTotalMinor: number };
 export type Order = Omit<Checkout,'quoteFingerprint'> & {
   _id: string; customerId: string; requestFingerprint: string; cartRevision: number;
   status: Status; paymentStatus: 'pending' | 'paid' | 'cash_collected' | 'cancelled' | 'expired';
   reservation: { state: 'active' | 'released' | 'consumed'; expiresAt: Date | null };
   items: Line[]; currency: 'INR'; subtotalMinor: number; totalMinor: number; createdAt: Date; updatedAt: Date;
-  confirmedAt?: Date; processingAt?: Date; cancelledAt?: Date; shippedAt?: Date; deliveredAt?: Date; cashCollectedAt?: Date;
+  receivedAt?: Date; confirmedAt?: Date; processingAt?: Date; dispatchedAt?: Date; cancelledAt?: Date; shippedAt?: Date; deliveredAt?: Date; cashCollectedAt?: Date;
   paymentReference?: string; returnedAt?: Date; returnReason?: 'refused_delivery' | 'customer_return';
   paymentLaunchRevision?: number;
 };
@@ -31,7 +31,7 @@ export async function prepareOrders(db: Db) {
   const properties = {
     _id:string, customerId:string, checkoutRequestId:string, requestFingerprint:string,
     cartRevision:{ bsonType:'number', minimum:1, multipleOf:1 },
-    status:{ enum:['awaiting_payment','confirmed','processing','shipped','delivered','expired','cancelled','returned'] },
+    status:{ enum:['awaiting_payment','received','confirmed','processing','dispatched','shipped','delivered','expired','cancelled','returned'] },
     paymentMethod:{ enum:['cod','online'] }, paymentStatus:{ enum:['pending','paid','cash_collected','cancelled','expired'] },
     currency:{ enum:['INR'] }, subtotalMinor:money, totalMinor:money, createdAt:date, updatedAt:date,
     shippingAddress:{ bsonType:'object', required:addressFields, additionalProperties:false,
@@ -44,7 +44,7 @@ export async function prepareOrders(db: Db) {
         unitPriceMinor:money, lineTotalMinor:money } } },
   };
   const validator = { $jsonSchema:{ bsonType:'object', required:Object.keys(properties), additionalProperties:false,
-    properties:{ ...properties, confirmedAt:date, processingAt:date, cancelledAt:date, shippedAt:date, deliveredAt:date,
+    properties:{ ...properties, receivedAt:date, confirmedAt:date, processingAt:date, dispatchedAt:date, cancelledAt:date, shippedAt:date, deliveredAt:date,
       cashCollectedAt:date, paymentReference:string, paymentLaunchRevision:{bsonType:'number',minimum:1,multipleOf:1},
       returnedAt:date, returnReason:{ enum:['refused_delivery','customer_return'] } } } };
   try { await db.createCollection('orders',{ validator }); }
@@ -70,7 +70,7 @@ export function orderView(row: Order) {
     items: row.items.map(({ productId, sku, name, quantity, unitPriceMinor, lineTotalMinor }) =>
       ({ productId, sku, name, quantity, unitPriceMinor, lineTotalMinor })),
     shippingAddress: address.parse(row.shippingAddress), subtotalMinor: row.subtotalMinor, totalMinor: row.totalMinor,
-    createdAt: row.createdAt, updatedAt: row.updatedAt, confirmedAt: row.confirmedAt, processingAt: row.processingAt,
+    createdAt: row.createdAt, updatedAt: row.updatedAt, receivedAt: row.receivedAt, confirmedAt: row.confirmedAt, processingAt: row.processingAt, dispatchedAt: row.dispatchedAt,
     shippedAt: row.shippedAt, deliveredAt: row.deliveredAt, cancelledAt: row.cancelledAt, cashCollectedAt: row.cashCollectedAt,
     returnedAt: row.returnedAt, returnReason: row.returnReason };
 }

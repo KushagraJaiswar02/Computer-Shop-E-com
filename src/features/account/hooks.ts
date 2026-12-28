@@ -46,13 +46,17 @@ export function useProductRequests() {
   return useServiceQuery(() => services.requests.listProductRequests(), `${user?.id}:requests`, !!user);
 }
 export function useProductRequestSubmission() {
-  const { services } = useAuth(), { submitEnquiry } = useStore();
+  const { services } = useAuth();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  // One ID per distinct form content, so a retry after a failure cannot create a second enquiry.
+  const attempt = useRef({ content: '', id: '' });
   const submit = async (input: RequestInput) => {
     setBusy(true); setError('');
     try {
-      if (input.enquiryType === 'component_availability') await services.requests.submitProductRequest(input);
-      submitEnquiry(input);
+      const content = JSON.stringify(input);
+      if (attempt.current.content !== content) attempt.current = { content, id: crypto.randomUUID() };
+      await services.requests.submitProductRequest(input, attempt.current.id);
+      attempt.current = { content: '', id: '' };
       window.dispatchEvent(new Event('account-records-updated'));
     } catch (failure) { setError(errorMessage(failure)); throw failure; }
     finally { setBusy(false); }

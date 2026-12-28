@@ -345,7 +345,7 @@ function CategoryManager() {
     <div className="au-stack">
       <PageHeading title="Categories" description="Organize storefront hardware categories and subcategories." />
 
-      {error && (
+      {error && !deleting && (
         <Panel>
           <p role="alert" className="au-error">
             {error}{' '}
@@ -440,14 +440,15 @@ function CategoryManager() {
       </Panel>
 
       {deleting && (
-        <AdminModal title="Delete category?" onClose={() => !saving && setDeleting(undefined)}>
+        <AdminModal title="Delete category?" onClose={() => { if (!saving) { setDeleting(undefined); setError(''); } }}>
           <div className="au-stack">
             <p>
               Are you sure you want to delete <strong>{deleting.name}</strong>? Categories in use by products or
               subcategories cannot be removed.
             </p>
+            {error && <p role="alert" className="au-error">{error}</p>}
             <div className="au-actions" style={{ justifyContent: 'flex-end' }}>
-              <AdminButton disabled={saving} onClick={() => setDeleting(undefined)}>
+              <AdminButton disabled={saving} onClick={() => { setDeleting(undefined); setError(''); }}>
                 Keep category
               </AdminButton>
               <AdminButton variant="danger" disabled={saving} onClick={() => void mutate(true)}>

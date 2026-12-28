@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { Router, type Request, type RequestHandler } from 'express';
 import type { Connection } from 'mongoose';
+import { Binary, type Db } from 'mongodb';
 import { z } from 'zod';
 import { ApiError } from '../auth/service.js';
 import { requireCsrf } from '../auth/security.js';
 import { emptyBody } from '../auth/validation.js';
+import { stripMetadata } from './metadata.js';
 
 export const MAX_MEDIA_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_MULTIPART_BYTES = MAX_MEDIA_BYTES + 256 * 1024;
@@ -31,6 +33,11 @@ const listQuery = z.strictObject({
   q: z.string().trim().max(100).optional(),
 });
 
+// Image bytes live in MongoDB: they survive redeploys and are covered by database backups.
+export type MediaFileRow = { _id: string; data: Binary };
+const files = (db: Db) => db.collection<MediaFileRow>('mediaFiles');
+
+// Only read for files uploaded before images moved into the database.
 export function resolveMediaDir(): string {
   return process.env.MEDIA_DIR?.trim()
     ? path.resolve(process.env.MEDIA_DIR.trim())
@@ -84,27 +91,23 @@ export function serializeMedia(row: MediaAssetRow) {
   };
 }
 
-export function publicMedia(mediaDir = resolveMediaDir()) {
+export function publicMedia(db: Db, mediaDir = resolveMediaDir()) {
   const api = Router();
   api.get('/media/files/:filename', async (req, res) => {
     const filename = req.params.filename;
     if (!safeFilename.test(filename)) {
       throw new ApiError(404, 'Media file not found');
     }
-    const target = path.join(mediaDir, filename);
-    try {
-      await stat(target);
-      const data = await readFile(target);
-      const ext = filename.split('.').pop();
-      const contentType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'");
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-      res.send(data);
-    } catch {
-      throw new ApiError(404, 'Media file not found');
-    }
+    const stored = await files(db).findOne({ _id: filename });
+    const data = stored ? Buffer.from(stored.data.buffer) : await readFile(path.join(mediaDir, filename)).catch(() => null);
+    if (!data) throw new ApiError(404, 'Media file not found');
+    const ext = filename.split('.').pop();
+    const contentType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'");
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(data);
   });
   return api;
 }
@@ -160,10 +163,16 @@ export function adminMedia(connection: Connection, authenticate: RequestHandler,
     if (entry.size > MAX_MEDIA_BYTES) {
       throw new ApiError(413, 'Image file must be 5 MB or smaller.');
     }
-    const bytes = Buffer.from(await entry.arrayBuffer());
-    const detected = detectImageFormat(bytes);
+    const uploaded = Buffer.from(await entry.arrayBuffer());
+    const detected = detectImageFormat(uploaded);
     if (!detected) {
       throw new ApiError(400, 'Only JPEG, PNG, and WebP images are supported.');
+    }
+    let bytes: Buffer;
+    try {
+      bytes = stripMetadata(uploaded, detected.ext);
+    } catch {
+      throw new ApiError(400, 'The image file is damaged. Export it again and retry.');
     }
 
     const altRaw = form.get('alt');
@@ -172,10 +181,7 @@ export function adminMedia(connection: Connection, authenticate: RequestHandler,
     const id = randomUUID();
     const filename = `${id}.${detected.ext}`;
     const url = `/api/media/files/${filename}`;
-    const target = path.join(mediaDir, filename);
-
-    await mkdir(mediaDir, { recursive: true });
-    await writeFile(target, bytes, { flag: 'wx' });
+    await files(connection.db!).insertOne({ _id: filename, data: new Binary(bytes) });
 
     const doc: MediaAssetRow = {
       _id: id,
@@ -192,7 +198,7 @@ export function adminMedia(connection: Connection, authenticate: RequestHandler,
     try {
       await assets.insertOne(doc);
     } catch (error) {
-      await unlink(target).catch(() => undefined);
+      await files(connection.db!).deleteOne({ _id: filename });
       throw error;
     }
 
@@ -214,6 +220,7 @@ export function adminMedia(connection: Connection, authenticate: RequestHandler,
     }
 
     await assets.deleteOne({ _id: id });
+    await files(connection.db!).deleteOne({ _id: asset.filename });
     await unlink(path.join(mediaDir, asset.filename)).catch(() => undefined);
     res.sendStatus(204);
   });

@@ -26,7 +26,8 @@ export function paymentOperation(orderId:string, initial?:string) {
   }
 }
 type Result = { razorpay_payment_id:string; razorpay_order_id:string; razorpay_signature:string };
-type Popup = { open():void; close():void; on(name:string,handler:()=>void):void };
+type FailureEvent = { error?: { code?: string; description?: string; reason?: string; step?: string; source?: string } };
+type Popup = { open():void; close():void; on(name:string,handler:(response?:FailureEvent)=>void):void };
 type Constructor = new (options:CheckoutOptions & {name:string; handler:(result:Result)=>void;
   modal:{ondismiss:()=>void}; retry:{enabled:boolean}})=>Popup;
 declare global { interface Window { Razorpay?:Constructor } }
@@ -48,9 +49,16 @@ function loadCheckout() {
 export async function pay(orderId:string, options:CheckoutOptions) {
   const Checkout=await loadCheckout();
   const result=await new Promise<Result>((resolve,reject)=>{
-    const popup=new Checkout({...options,name:'Computer Shop',retry:{enabled:false},handler:resolve,
+    const popup=new Checkout({...options,name:'Shridhi Computech',retry:{enabled:false},handler:resolve,
       modal:{ondismiss:()=>reject(new Error('Payment window closed. Check your order before retrying.'))}});
-    popup.on('payment.failed',()=>{reject(new Error('Payment attempt failed. Check your order before retrying.'));popup.close();});
+    popup.on('payment.failed',(response)=>{
+      const err = response?.error;
+      const details = [err?.description, err?.code && `(${err.code})`, err?.reason && `reason: ${err.reason}`]
+        .filter(Boolean)
+        .join(' ');
+      reject(new Error(details ? `Payment attempt failed: ${details}` : 'Payment attempt failed. Check your order before retrying.'));
+      popup.close();
+    });
     popup.open();
   });
   const {razorpay_payment_id,razorpay_order_id,razorpay_signature}=result;

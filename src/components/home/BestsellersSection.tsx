@@ -11,7 +11,7 @@ export const BestsellersSection: React.FC = () => {
   const offset = homepageConfig.sections.find(section => section.id === 'bestsellers')?.itemLimit || 4;
   const displayProducts = result.data?.products.slice(8, 8 + offset) ?? [];
 
-  if (result.loading || result.error) return <section className="border-b border-border/80 bg-surface-soft/50 py-7"><div className="shop-container"><h2 className="text-lg font-bold sm:text-xl">Popular Hardware · Demo Picks</h2><CatalogStatus {...result} /></div></section>;
+  if (result.loading || result.error) return <section className="border-b border-border/80 bg-surface-soft/50 py-7"><div className="shop-container"><h2 className="text-lg font-bold sm:text-xl">Popular Hardware</h2><CatalogStatus {...result} /></div></section>;
   if (displayProducts.length === 0) return null;
 
   return (
@@ -20,17 +20,17 @@ export const BestsellersSection: React.FC = () => {
         <div className="mb-4 flex items-center justify-between gap-4 sm:mb-5">
           <div>
             <h2 className="text-lg font-bold text-main dark:text-main sm:text-xl">
-              Popular Hardware · Demo Picks
+              Popular Hardware
             </h2>
             <p className="text-xs text-muted dark:text-muted mt-0.5">
-              Selected examples from this demo catalog; not based on live sales.
+              A selection from the current catalogue.
             </p>
           </div>
           <Link
             to="/shop?sort=featured"
             className="text-xs font-semibold text-accent dark:text-accent hover:underline flex items-center gap-1"
           >
-            <span>Browse Demo Picks</span>
+            <span>Browse all</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>

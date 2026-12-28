@@ -31,10 +31,10 @@ type Preview = {
 const fields = {
   fullName: 'Full name',
   street: 'Street address',
+  postalCode: 'Pincode (Postal code)',
+  phone: 'Phone number',
   city: 'City',
   state: 'State',
-  postalCode: 'Postal code',
-  phone: 'Phone number',
 };
 type Address = Record<keyof typeof fields, string>;
 type Submission = {
@@ -99,16 +99,68 @@ function CheckoutForm({ owner }: { owner: string }) {
   const [recovery, setRecovery] = useState(() => readDraft(storageKey));
   const { pending, malformed, storageError } = recovery;
   const [address, setAddress] = useState<Address>(pending?.shippingAddress ?? emptyAddress);
+  const [pincodeLookup, setPincodeLookup] = useState<{ status: 'idle' | 'loading' | 'success' | 'error'; note: string }>({
+    status: 'idle',
+    note: '',
+  });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const mounted = useRef(true);
+  const lastFetchedPincode = useRef('');
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (pending) return;
+    const digits = address.postalCode.replace(/\D/g, '');
+    if (digits.length !== 6) {
+      lastFetchedPincode.current = '';
+      setPincodeLookup({ status: 'idle', note: '' });
+      return;
+    }
+    if (lastFetchedPincode.current === digits) return;
+    const controller = new AbortController();
+    setPincodeLookup({ status: 'loading', note: 'Looking up city and state…' });
+    fetch(`https://api.postalpincode.in/pincode/${encodeURIComponent(digits)}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Lookup failed');
+        const payload = (await res.json()) as Array<{
+          Status?: string;
+          PostOffice?: Array<{ District?: string; Block?: string; Name?: string; State?: string }>;
+        }>;
+        const entry = payload?.[0];
+        const office = entry?.Status === 'Success' ? entry.PostOffice?.[0] : undefined;
+        if (!office || (!office.State && !office.District)) {
+          throw new Error('Pincode not found');
+        }
+        if (!mounted.current || controller.signal.aborted) return;
+        const fetchedCity = (office.District || office.Block || office.Name || '').trim();
+        const fetchedState = (office.State || '').trim();
+        lastFetchedPincode.current = digits;
+        setAddress((current) => ({
+          ...current,
+          city: fetchedCity || current.city,
+          state: fetchedState || current.state,
+        }));
+        setPincodeLookup({
+          status: 'success',
+          note: `Auto-filled: ${[fetchedCity, fetchedState].filter(Boolean).join(', ')}`,
+        });
+      })
+      .catch(() => {
+        if (!mounted.current || controller.signal.aborted) return;
+        setPincodeLookup({
+          status: 'error',
+          note: 'Could not auto-fill for this pincode. Please enter city and state manually.',
+        });
+      });
+    return () => controller.abort();
+  }, [address.postalCode, pending]);
 
   const review = useLoad<Preview>('/api/checkout/preview');
   const quote = review.data;
@@ -333,17 +385,39 @@ function CheckoutForm({ owner }: { owner: string }) {
                         <label
                           key={key}
                           className={`block text-xs font-semibold text-main dark:text-main ${
-                            key === 'street' ? 'sm:col-span-2' : ''
+                            key === 'fullName' || key === 'street' ? 'sm:col-span-2' : ''
                           }`}
                         >
                           <span className="mb-1.5 block">{fields[key]}</span>
                           <input
                             className="block w-full h-11 rounded-xl border border-border dark:border-border bg-surface-soft/60 dark:bg-surface-elevated px-3.5 text-sm font-normal text-main dark:text-main focus:outline-none focus:border-primary focus:bg-surface transition-colors"
                             required
+                            // The notes under the PIN code are its description, not part of its name.
+                            aria-label={key === 'postalCode' ? fields[key] : undefined}
+                            aria-describedby={key === 'postalCode' ? 'pincode-privacy' : undefined}
+                            inputMode={key === 'postalCode' ? 'numeric' : key === 'phone' ? 'tel' : undefined}
+                            placeholder={key === 'postalCode' ? 'e.g. 560001' : undefined}
                             value={address[key]}
                             maxLength={lengths[key]}
                             onChange={(e) => setAddress({ ...address, [key]: e.target.value })}
                           />
+                          {key === 'postalCode' && (
+                            <span id="pincode-privacy" className="mt-1 block text-[11px] font-normal text-muted">Your PIN code is sent to postalpincode.in to fill in city and state.</span>
+                          )}
+                          {key === 'postalCode' && pincodeLookup.note && (
+                            <span
+                              role={pincodeLookup.status === 'error' ? 'alert' : 'status'}
+                              className={`mt-1 block text-[11px] font-medium ${
+                                pincodeLookup.status === 'success'
+                                  ? 'text-success-ink'
+                                  : pincodeLookup.status === 'error'
+                                    ? 'text-warning-ink'
+                                    : 'text-muted'
+                              }`}
+                            >
+                              {pincodeLookup.note}
+                            </span>
+                          )}
                         </label>
                       ))}
                     </div>

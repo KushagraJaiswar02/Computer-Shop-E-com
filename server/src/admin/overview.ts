@@ -11,10 +11,10 @@ export function adminOverview(db:Db) {
  const router=Router();
  router.get('/overview',async(req,res)=>{
   empty.parse(req.query);
-  const [customers,products,orders,payments,refunds,recent]=await Promise.all([
+  const [customers,products,orders,payments,refunds,recent,external]=await Promise.all([
    db.collection('users').aggregate([{$match:{role:'customer'}},{$group:{_id:null,total:{$sum:1},active:sum(1,{$eq:['$isActive',true]}),suspended:sum(1,{$eq:['$isActive',false]})}}],{maxTimeMS:10000}).toArray(),
    db.collection('products').aggregate([{$match:{archived:false}},{$group:{_id:null,published:sum(1,{$eq:['$published',true]}),unpublished:sum(1,{$eq:['$published',false]}),available:{$sum:'$stock'},reserved:{$sum:{$ifNull:['$reserved',0]}},low:sum(1,{$and:[{$gt:['$stock',0]},{$lt:['$stock',5]}]}),out:sum(1,{$eq:['$stock',0]})}}],{maxTimeMS:10000}).toArray(),
-   db.collection('orders').aggregate([{$group:{_id:null,total:{$sum:1},pending:sum(1,{$eq:['$status','awaiting_payment']}),fulfilment:sum(1,{$in:['$status',['confirmed','processing']]})}}],{maxTimeMS:10000}).toArray(),
+   db.collection('orders').aggregate([{$group:{_id:null,total:{$sum:1},pending:sum(1,{$eq:['$status','awaiting_payment']}),fulfilment:sum(1,{$in:['$status',['received','confirmed','processing','dispatched']]})}}],{maxTimeMS:10000}).toArray(),
    db.collection('razorpayPayments').aggregate([
     {$match:{providerStatus:'captured'}},{$lookup:{from:'orders',localField:'shopOrderId',foreignField:'_id',as:'order'}},{$lookup:{from:'razorpayOrders',localField:'shopOrderId',foreignField:'_id',as:'binding'}},
     {$set:{order:{$first:'$order'},binding:{$first:'$binding'}}},
@@ -28,9 +28,10 @@ export function adminOverview(db:Db) {
     {$set:{valid:{$and:[{$ne:[{$ifNull:['$payment',null]},null]},{$ne:[{$ifNull:['$order',null]},null]},{$ne:[{$ifNull:['$binding',null]},null]},{$ne:[{$ifNull:['$providerRefundId',null]},null]},{$ne:[{$ifNull:['$payment.providerOrderId',null]},null]},{$eq:['$payment.shopOrderId','$_id']},{$eq:['$payment.providerStatus','captured']},{$eq:['$payment.providerOrderId','$binding.providerOrderId']},{$eq:['$payment.amountMinor','$order.totalMinor']},{$eq:['$payment.amountMinor','$binding.amountMinor']},{$eq:['$payment.currency','INR']},{$eq:['$binding.currency','INR']},{$eq:['$order.currency','INR']},{$isNumber:'$amount'},{$gte:['$amount',0]},{$lte:['$amount','$payment.amountMinor']}]}}},
     {$group:{_id:null,amount:{$sum:{$cond:['$valid','$amount',0]}},excluded:{$sum:{$cond:['$valid',0,1]}}}}
    ],{maxTimeMS:10000}).toArray(),
-   db.collection('orders').find({},{projection:{_id:1,status:1,paymentStatus:1,createdAt:1},maxTimeMS:10000}).sort({createdAt:-1,_id:-1}).limit(5).toArray()
+   db.collection('orders').find({},{projection:{_id:1,status:1,paymentStatus:1,createdAt:1},maxTimeMS:10000}).sort({createdAt:-1,_id:-1}).limit(5).toArray(),
+   db.collection('razorpayExternalRefunds').aggregate([{$match:{status:'processed'}},{$group:{_id:null,amount:{$sum:'$amount'}}}],{maxTimeMS:10000}).toArray()
   ]);
-  res.json({customers:customers[0]??{},products:products[0]??{},orders:orders[0]??{},payments:payments[0]??{},refunds:refunds[0]??{},recent});
+  res.json({customers:customers[0]??{},products:products[0]??{},orders:orders[0]??{},payments:payments[0]??{},refunds:{...refunds[0],amount:(refunds[0]?.amount??0)+(external[0]?.amount??0)},recent});
  });
  router.get('/activity',async(req,res)=>{
   const q=query.parse(req.query);

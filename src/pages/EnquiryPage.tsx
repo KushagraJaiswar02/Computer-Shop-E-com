@@ -6,7 +6,6 @@ import {
   Building2,
   Check,
   CheckCircle2,
-  Cpu,
   Edit3,
   IndianRupee,
   Info,
@@ -15,7 +14,6 @@ import {
   PackageSearch,
   Phone,
   Send,
-  ShieldCheck,
   UserRound,
   Wrench,
 } from 'lucide-react';
@@ -41,18 +39,6 @@ const ENQUIRY_OPTIONS: EnquiryOption[] = [
     icon: PackageSearch,
   },
   {
-    value: 'custom_pc_build',
-    title: 'Custom PC Build',
-    description: 'End-to-end gaming rig, creator workstation, or custom system build guidance.',
-    icon: Cpu,
-  },
-  {
-    value: 'compatibility_check',
-    title: 'Compatibility & Fit Check',
-    description: 'Verify motherboard, RAM, GPU length, PSU wattage, and cooler clearance.',
-    icon: ShieldCheck,
-  },
-  {
     value: 'bulk_procurement',
     title: 'Business Hardware Procurement',
     description: 'Multi-unit laptops, workstations, or component quotations for your team.',
@@ -66,7 +52,19 @@ const STEPS = [
   { number: 3, title: 'Review & Submit' },
 ] as const;
 
-type FieldErrors = Partial<Record<'customerName' | 'email' | 'phone' | 'message', string>>;
+type FieldErrors = Partial<
+  Record<
+    | 'customerName'
+    | 'email'
+    | 'phone'
+    | 'message'
+    | 'procurementProduct'
+    | 'procurementQuantity'
+    | 'procurementBrand'
+    | 'procurementDeliveryTime',
+    string
+  >
+>;
 
 export const EnquiryPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -79,10 +77,14 @@ export const EnquiryPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [enquiryType, setEnquiryType] = useState<EnquiryType>(() =>
-    searchParams.get('request') === 'product' ? 'component_availability' : 'custom_pc_build'
+    searchParams.get('request') === 'business' ? 'bulk_procurement' : 'component_availability'
   );
   const [targetBudget, setTargetBudget] = useState('');
   const [message, setMessage] = useState('');
+  const [procurementProduct, setProcurementProduct] = useState('');
+  const [procurementQuantity, setProcurementQuantity] = useState('');
+  const [procurementBrand, setProcurementBrand] = useState('');
+  const [procurementDeliveryTime, setProcurementDeliveryTime] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
 
@@ -111,8 +113,21 @@ export const EnquiryPage: React.FC = () => {
     }
 
     if (targetStep === 2) {
-      if (!message.trim()) {
-        errors.message = 'Please describe your hardware objectives or the product you need.';
+      if (enquiryType === 'bulk_procurement') {
+        if (!procurementProduct.trim()) {
+          errors.procurementProduct = 'Please enter the product.';
+        }
+        if (!procurementQuantity.trim()) {
+          errors.procurementQuantity = 'Please enter the quantity.';
+        }
+        if (!procurementBrand.trim()) {
+          errors.procurementBrand = 'Please enter the brand.';
+        }
+        if (!procurementDeliveryTime.trim()) {
+          errors.procurementDeliveryTime = 'Please enter the expected delivery time.';
+        }
+      } else if (!message.trim()) {
+        errors.message = 'Please describe your hardware objectives and model.';
       }
     }
 
@@ -166,6 +181,16 @@ export const EnquiryPage: React.FC = () => {
       return;
     }
 
+    const finalMessage =
+      enquiryType === 'bulk_procurement'
+        ? [
+            `Product: ${procurementProduct.trim()}`,
+            `Quantity: ${procurementQuantity.trim()}`,
+            `Brand: ${procurementBrand.trim()}`,
+            `Expected Delivery Time: ${procurementDeliveryTime.trim()}`,
+          ].join('\n')
+        : message.trim();
+
     try {
       await submit({
         customerName: customerName.trim(),
@@ -174,7 +199,7 @@ export const EnquiryPage: React.FC = () => {
         companyName: companyName.trim() || undefined,
         enquiryType,
         targetBudget: targetBudget.trim() || undefined,
-        message: message.trim(),
+        message: finalMessage,
       });
       setIsSubmitted(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -189,6 +214,10 @@ export const EnquiryPage: React.FC = () => {
     setFieldErrors({});
     setTargetBudget('');
     setMessage('');
+    setProcurementProduct('');
+    setProcurementQuantity('');
+    setProcurementBrand('');
+    setProcurementDeliveryTime('');
   };
 
   const selectedOption = ENQUIRY_OPTIONS.find((opt) => opt.value === enquiryType) ?? ENQUIRY_OPTIONS[0];
@@ -212,11 +241,10 @@ export const EnquiryPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Demo Privacy Notice */}
-          <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-warning/50 bg-warning/10 px-4 py-3 text-xs text-warning-ink dark:border-warning/40 dark:bg-warning/10 dark:text-warning-ink">
+          <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-border px-4 py-3 text-xs text-muted">
             <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <p className="leading-relaxed">
-              Demo only: submitted details stay in this browser&apos;s local storage and are not sent to a retailer. Do not enter sensitive information.
+              The details you submit are sent to the shop so it can reply. Do not include passwords or card details.
             </p>
           </div>
 
@@ -226,10 +254,10 @@ export const EnquiryPage: React.FC = () => {
                 <CheckCircle2 className="w-8 h-8" />
               </div>
               <h2 className="text-2xl font-bold text-main dark:text-main">
-                Demo enquiry saved locally
+                Enquiry sent
               </h2>
               <p className="text-sm text-muted max-w-md mx-auto leading-relaxed">
-                This example enquiry is stored only in this browser. It has not been sent to a retailer or support team.
+                The shop has received your enquiry and can contact you using the details you gave.
               </p>
               <div className="pt-3">
                 <KeycapButton variant="primary" onClick={handleReset}>
@@ -509,28 +537,137 @@ export const EnquiryPage: React.FC = () => {
                         </div>
                       </div>
 
-                      <div>
-                        <label htmlFor="request-message" className="block text-xs font-semibold text-main dark:text-main mb-1.5">
-                          Hardware Objectives &amp; Specific Requirements <span className="text-danger-ink">*</span>
-                        </label>
-                        <textarea
-                          rows={4}
-                          id="request-message"
-                          value={message}
-                          onChange={(e) => {
-                            setMessage(e.target.value);
-                            if (fieldErrors.message) setFieldErrors((prev) => ({ ...prev, message: undefined }));
-                          }}
-                          aria-invalid={Boolean(fieldErrors.message)}
-                          placeholder="Specify primary workloads (e.g. Unreal Engine, 3D modeling, 240Hz competitive gaming), preferred brands (ASUS ROG, MSI, Corsair), target SKU, or thermal/noise requirements."
-                          className="w-full p-3.5 rounded-xl bg-surface-soft/60 dark:bg-surface-elevated border border-border dark:border-border text-sm text-main dark:text-main placeholder:text-muted leading-relaxed focus:outline-none focus:border-primary focus:bg-surface transition-colors"
-                        />
-                        {fieldErrors.message && (
-                          <p role="alert" className="mt-1.5 text-xs text-danger-ink font-medium">
-                            {fieldErrors.message}
-                          </p>
-                        )}
-                      </div>
+                      {enquiryType === 'bulk_procurement' ? (
+                        <div className="space-y-4">
+                          <h3 className="text-xs font-semibold text-main dark:text-main">
+                            Hardware Objectives &amp; Specific Requirements <span className="text-danger-ink">*</span>
+                          </h3>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label htmlFor="procurement-product" className="block text-xs font-semibold text-main dark:text-main mb-1.5">
+                                1. Product <span className="text-danger-ink">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                id="procurement-product"
+                                value={procurementProduct}
+                                onChange={(e) => {
+                                  setProcurementProduct(e.target.value);
+                                  if (fieldErrors.procurementProduct) {
+                                    setFieldErrors((prev) => ({ ...prev, procurementProduct: undefined }));
+                                  }
+                                }}
+                                aria-invalid={Boolean(fieldErrors.procurementProduct)}
+                                placeholder="e.g. Business Laptops, RTX Workstations"
+                                className="w-full h-11 px-3.5 rounded-xl bg-surface-soft/60 dark:bg-surface-elevated border border-border dark:border-border text-sm text-main dark:text-main placeholder:text-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
+                              />
+                              {fieldErrors.procurementProduct && (
+                                <p role="alert" className="mt-1.5 text-xs text-danger-ink font-medium">
+                                  {fieldErrors.procurementProduct}
+                                </p>
+                              )}
+                            </div>
+
+                            <div>
+                              <label htmlFor="procurement-quantity" className="block text-xs font-semibold text-main dark:text-main mb-1.5">
+                                2. Quantity <span className="text-danger-ink">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                id="procurement-quantity"
+                                value={procurementQuantity}
+                                onChange={(e) => {
+                                  setProcurementQuantity(e.target.value);
+                                  if (fieldErrors.procurementQuantity) {
+                                    setFieldErrors((prev) => ({ ...prev, procurementQuantity: undefined }));
+                                  }
+                                }}
+                                aria-invalid={Boolean(fieldErrors.procurementQuantity)}
+                                placeholder="e.g. 25 units"
+                                className="w-full h-11 px-3.5 rounded-xl bg-surface-soft/60 dark:bg-surface-elevated border border-border dark:border-border text-sm text-main dark:text-main placeholder:text-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
+                              />
+                              {fieldErrors.procurementQuantity && (
+                                <p role="alert" className="mt-1.5 text-xs text-danger-ink font-medium">
+                                  {fieldErrors.procurementQuantity}
+                                </p>
+                              )}
+                            </div>
+
+                            <div>
+                              <label htmlFor="procurement-brand" className="block text-xs font-semibold text-main dark:text-main mb-1.5">
+                                3. Brand <span className="text-danger-ink">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                id="procurement-brand"
+                                value={procurementBrand}
+                                onChange={(e) => {
+                                  setProcurementBrand(e.target.value);
+                                  if (fieldErrors.procurementBrand) {
+                                    setFieldErrors((prev) => ({ ...prev, procurementBrand: undefined }));
+                                  }
+                                }}
+                                aria-invalid={Boolean(fieldErrors.procurementBrand)}
+                                placeholder="e.g. Dell, Lenovo, ASUS"
+                                className="w-full h-11 px-3.5 rounded-xl bg-surface-soft/60 dark:bg-surface-elevated border border-border dark:border-border text-sm text-main dark:text-main placeholder:text-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
+                              />
+                              {fieldErrors.procurementBrand && (
+                                <p role="alert" className="mt-1.5 text-xs text-danger-ink font-medium">
+                                  {fieldErrors.procurementBrand}
+                                </p>
+                              )}
+                            </div>
+
+                            <div>
+                              <label htmlFor="procurement-delivery" className="block text-xs font-semibold text-main dark:text-main mb-1.5">
+                                4. Expected delivery time <span className="text-danger-ink">*</span>
+                              </label>
+                              <input
+                                type="text"
+                                id="procurement-delivery"
+                                value={procurementDeliveryTime}
+                                onChange={(e) => {
+                                  setProcurementDeliveryTime(e.target.value);
+                                  if (fieldErrors.procurementDeliveryTime) {
+                                    setFieldErrors((prev) => ({ ...prev, procurementDeliveryTime: undefined }));
+                                  }
+                                }}
+                                aria-invalid={Boolean(fieldErrors.procurementDeliveryTime)}
+                                placeholder="e.g. Within 2 weeks"
+                                className="w-full h-11 px-3.5 rounded-xl bg-surface-soft/60 dark:bg-surface-elevated border border-border dark:border-border text-sm text-main dark:text-main placeholder:text-muted focus:outline-none focus:border-primary focus:bg-surface transition-colors"
+                              />
+                              {fieldErrors.procurementDeliveryTime && (
+                                <p role="alert" className="mt-1.5 text-xs text-danger-ink font-medium">
+                                  {fieldErrors.procurementDeliveryTime}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div>
+                          <label htmlFor="request-message" className="block text-xs font-semibold text-main dark:text-main mb-1.5">
+                            Hardware Objectives &amp; Model <span className="text-danger-ink">*</span>
+                          </label>
+                          <textarea
+                            rows={4}
+                            id="request-message"
+                            value={message}
+                            onChange={(e) => {
+                              setMessage(e.target.value);
+                              if (fieldErrors.message) setFieldErrors((prev) => ({ ...prev, message: undefined }));
+                            }}
+                            aria-invalid={Boolean(fieldErrors.message)}
+                            placeholder="Specify the product model, target SKU, preferred brands (ASUS ROG, MSI, Corsair), or specific requirements."
+                            className="w-full p-3.5 rounded-xl bg-surface-soft/60 dark:bg-surface-elevated border border-border dark:border-border text-sm text-main dark:text-main placeholder:text-muted leading-relaxed focus:outline-none focus:border-primary focus:bg-surface transition-colors"
+                          />
+                          {fieldErrors.message && (
+                            <p role="alert" className="mt-1.5 text-xs text-danger-ink font-medium">
+                              {fieldErrors.message}
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </section>
                   </div>
                 )}
@@ -546,7 +683,7 @@ export const EnquiryPage: React.FC = () => {
                         Review Your Consultation Request
                       </h2>
                       <p className="text-xs sm:text-sm text-muted mt-1">
-                        Confirm your details below before saving your local demo request.
+                        Confirm your details below before sending your request.
                       </p>
                     </div>
 
@@ -618,10 +755,35 @@ export const EnquiryPage: React.FC = () => {
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-muted">Objectives &amp; Requirements</dt>
-                            <dd className="mt-0.5 text-main dark:text-main whitespace-pre-wrap leading-relaxed">
-                              {message}
-                            </dd>
+                            <dt className="text-muted">
+                              {enquiryType === 'bulk_procurement'
+                                ? 'Objectives & Specific Requirements'
+                                : 'Hardware Objectives & Model'}
+                            </dt>
+                            {enquiryType === 'bulk_procurement' ? (
+                              <dd className="mt-1 space-y-1 text-main dark:text-main">
+                                <p>
+                                  <span className="text-muted">Product:</span>{' '}
+                                  <span className="font-semibold">{procurementProduct}</span>
+                                </p>
+                                <p>
+                                  <span className="text-muted">Quantity:</span>{' '}
+                                  <span className="font-semibold">{procurementQuantity}</span>
+                                </p>
+                                <p>
+                                  <span className="text-muted">Brand:</span>{' '}
+                                  <span className="font-semibold">{procurementBrand}</span>
+                                </p>
+                                <p>
+                                  <span className="text-muted">Expected delivery time:</span>{' '}
+                                  <span className="font-semibold">{procurementDeliveryTime}</span>
+                                </p>
+                              </dd>
+                            ) : (
+                              <dd className="mt-0.5 text-main dark:text-main whitespace-pre-wrap leading-relaxed">
+                                {message}
+                              </dd>
+                            )}
                           </div>
                         </dl>
                       </div>
@@ -659,7 +821,7 @@ export const EnquiryPage: React.FC = () => {
                     <KeycapButton key="submit-btn" type="submit" variant="primary" size="lg" disabled={busy} className="font-bold">
                       <span className="inline-flex items-center gap-2">
                         <Send className="w-4 h-4" />
-                        <span>{busy ? 'Saving request…' : 'Submit Request'}</span>
+                        <span>{busy ? 'Sending request…' : 'Submit Request'}</span>
                       </span>
                     </KeycapButton>
                   )}

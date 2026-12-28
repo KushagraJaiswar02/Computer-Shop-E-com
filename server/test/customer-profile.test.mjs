@@ -17,7 +17,7 @@ test('customer profile and order data are server-authoritative and owner-scoped'
   const base=`http://127.0.0.1:${server.address().port}/api`;
   function client(){let cookie='',csrf='';return {async request(path,method='GET',body,extra={}){
     const response=await fetch(base+path,{method,headers:{Origin:config.FRONTEND_ORIGINS[0],Cookie:cookie,'X-CSRF-Token':csrf,...(body===undefined?{}:{'Content-Type':'application/json'}),...extra},body:body===undefined?undefined:JSON.stringify(body)});
-    if(response.headers.has('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];
+    if(response.headers.has('set-cookie'))cookie=response.headers.getSetCookie().find(c => c.includes('compshop.sid=')).split(';')[0];
     const data=response.status===204?null:await response.json();if(data?.csrfToken)csrf=data.csrfToken;return {status:response.status,data};
   }};}
   async function login(client,email){await client.request('/auth/csrf','POST',{}, {'X-CSRF-Bootstrap':'1'});return client.request('/auth/login','POST',{email,password});}

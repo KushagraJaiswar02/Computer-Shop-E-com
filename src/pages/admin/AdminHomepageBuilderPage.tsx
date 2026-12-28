@@ -19,9 +19,18 @@ import {
   Save,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { categories as loadCategories, productsPage } from '../../services/catalog';
+import { useCatalogRequest } from '../../features/catalog/useCatalog';
 import { HomepageSection, HeroMode, HeroSlide } from '../../types';
 import { KeycapButton } from '../../components/common/KeycapButton';
 import { formatPrice } from '../../lib/utils';
+
+async function loadPublishedProducts() {
+  const query = (page: number) => productsPage(new URLSearchParams({ limit: '100', page: String(page), sort: 'featured' }));
+  const [first, categories] = await Promise.all([query(1), loadCategories()]);
+  const rest = await Promise.all(Array.from({ length: Math.min(9, Math.ceil(first.total / 100) - 1) }, (_, index) => query(index + 2)));
+  return { products: [first, ...rest].flatMap(page => page.products), categories };
+}
 
 const emptyHeroSlide = (sortOrder: number): HeroSlide => ({
   id: `hero-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Date.now()}`,
@@ -81,14 +90,17 @@ const compressHeroImage = async (file: File, maxWidth: number): Promise<string> 
 };
 
 export const AdminHomepageBuilderPage: React.FC = () => {
-  const { homepageConfig: savedConfig, updateHomepageConfig: persistConfig, publishBanners, products, categories } = useStore();
+  const { homepageConfig: savedConfig, publishStorefront, publishBanners } = useStore();
+  // Pickers list the shop's real products, not the browser demo catalogue.
+  const catalogue = useCatalogRequest('admin-homepage-products', loadPublishedProducts);
+  const products = catalogue.data?.products ?? [], categories = catalogue.data?.categories ?? [];
   const [homepageConfig, setHomepageConfig] = useState(savedConfig);
   useEffect(() => setHomepageConfig(savedConfig), [savedConfig]);
   const updateHomepageConfig = (values: Partial<typeof savedConfig>) => setHomepageConfig(current => ({ ...current, ...values }));
   const location = useLocation(), navigate = useNavigate(), [params] = useSearchParams(), toast = useAdminToast();
   const route = location.pathname.split('/')[2];
   const activeTab = route === 'banners' ? 'banner' : route === 'announcement' ? 'announcement' : ['featured', 'deals'].includes(route) ? 'collections' : params.get('tab') || 'sections';
-  const setActiveTab = (tab: string) => { if ((dirty || editingDirty) && !window.confirm('Leave without saving your local preview changes?')) return; navigate(tab === 'sections' ? '/admin/homepage-builder' : tab === 'banner' ? '/admin/banners' : tab === 'announcement' ? '/admin/announcement' : '/admin/featured'); };
+  const setActiveTab = (tab: string) => { if ((dirty || editingDirty) && !window.confirm('Leave without saving your changes?')) return; navigate(tab === 'sections' ? '/admin/homepage-builder' : tab === 'banner' ? '/admin/banners' : tab === 'announcement' ? '/admin/announcement' : '/admin/featured'); };
   const pageTitle = activeTab === 'banner' ? 'Banners' : activeTab === 'announcement' ? 'Announcement bar' : activeTab === 'collections' ? route === 'deals' ? 'Deals' : 'Featured products' : 'Homepage';
   const dirty = JSON.stringify(homepageConfig) !== JSON.stringify(savedConfig);
 
@@ -108,7 +120,7 @@ export const AdminHomepageBuilderPage: React.FC = () => {
     }
     const url = homepageConfig.announcement.linkUrl || '';
     if (url && !/^\/(?!\/)/.test(url) && !isValidHttpUrl(url)) { setSaveError('Use a shop path such as /shop or an http(s) URL for the announcement link.'); return; }
-    try { persistConfig(homepageConfig); setSaveError(''); toast('Preview settings saved in this browser.'); } catch (failure) { setSaveError(failure instanceof Error ? failure.message : 'Could not save changes.'); }
+    try { await publishStorefront(homepageConfig); setSaveError(''); toast('Saved. The storefront now shows these settings.'); } catch (failure) { setSaveError(failure instanceof Error ? failure.message : 'Could not save changes.'); }
   };
 
 
@@ -235,7 +247,7 @@ export const AdminHomepageBuilderPage: React.FC = () => {
 
   return (
     <div className="au-builder space-y-6 max-w-6xl">
-      <PageHeading title={pageTitle} description={activeTab === 'sections' ? 'Arrange sections in this browser preview.' : activeTab === 'banner' ? 'Edit and publish the storefront carousel.' : activeTab === 'announcement' ? 'Write an announcement for this browser preview.' : 'Choose products for this browser preview.'} action={<Link to="/" target="_blank" className="au-button">Open storefront ↗</Link>} />
+      <PageHeading title={pageTitle} description={activeTab === 'sections' ? 'Arrange the sections customers see on the homepage.' : activeTab === 'banner' ? 'Edit and publish the storefront carousel.' : activeTab === 'announcement' ? 'Write an announcement for this browser preview.' : 'Choose products for this browser preview.'} action={<Link to="/" target="_blank" className="au-button">Open storefront ↗</Link>} />
       {/* Tabs */}
       <div className="au-builder-tabs flex border-b border-border gap-1 text-xs font-bold">
         <button
@@ -287,7 +299,7 @@ export const AdminHomepageBuilderPage: React.FC = () => {
       {activeTab === 'sections' && (
         <div className="bg-surface rounded-2xl border border-border p-6 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-border text-xs text-muted">
-            <span>Arrange the order of blocks in this local preview.</span>
+            <span>Arrange the order of homepage sections, then save.</span>
             <span className="font-sans text-success-ink">Save changes when you’re ready</span>
           </div>
 
@@ -453,16 +465,17 @@ export const AdminHomepageBuilderPage: React.FC = () => {
         </div>
       )}
 
-      {activeTab === 'announcement' && <div className="au-grid-2"><div><FormSection title="Announcement message" help="This strip is for the local preview."><label className="au-actions text-sm"><input type="checkbox" checked={homepageConfig.announcement.enabled} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, enabled: e.target.checked } })} /> Show announcement bar</label><Field label="Small badge" help="For example: SALE or STORE NEWS."><input maxLength={40} value={homepageConfig.announcement.highlightText || ''} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, highlightText: e.target.value } })} /></Field><Field label="Message"><textarea rows={3} maxLength={300} value={homepageConfig.announcement.text} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, text: e.target.value } })} /></Field></FormSection><FormSection title="Optional link" help="Add an optional destination to the local preview."><Field label="Link text"><input maxLength={60} value={homepageConfig.announcement.linkText || ''} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, linkText: e.target.value } })} /></Field><Field label="Link address" help="Use /shop or a full https:// address." error={saveError}><input value={homepageConfig.announcement.linkUrl || ''} onChange={e => { setSaveError(''); updateHomepageConfig({ announcement: { ...homepageConfig.announcement, linkUrl: e.target.value } }); }} /></Field></FormSection></div><aside><h2 className="mb-3">Local preview</h2><div className="au-preview"><div className="rounded-lg bg-primary text-on-primary p-4 text-sm"><strong>{homepageConfig.announcement.highlightText}</strong> {homepageConfig.announcement.text || 'Your announcement message'} {homepageConfig.announcement.linkText && <span className="underline ml-2">{homepageConfig.announcement.linkText} →</span>}</div><p className="au-muted text-xs mt-3">{homepageConfig.announcement.enabled ? 'This announcement is enabled in the local preview.' : 'The announcement is disabled in the local preview.'}</p></div></aside></div>}
+      {activeTab === 'announcement' && <div className="au-grid-2"><div><FormSection title="Announcement message" help="Shown at the top of every shop page."><label className="au-actions text-sm"><input type="checkbox" checked={homepageConfig.announcement.enabled} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, enabled: e.target.checked } })} /> Show announcement bar</label><Field label="Small badge" help="For example: SALE or STORE NEWS."><input maxLength={40} value={homepageConfig.announcement.highlightText || ''} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, highlightText: e.target.value } })} /></Field><Field label="Message"><textarea rows={3} maxLength={300} value={homepageConfig.announcement.text} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, text: e.target.value } })} /></Field></FormSection><FormSection title="Optional link" help="Add an optional destination to the local preview."><Field label="Link text"><input maxLength={60} value={homepageConfig.announcement.linkText || ''} onChange={e => updateHomepageConfig({ announcement: { ...homepageConfig.announcement, linkText: e.target.value } })} /></Field><Field label="Link address" help="Use /shop or a full https:// address." error={saveError}><input value={homepageConfig.announcement.linkUrl || ''} onChange={e => { setSaveError(''); updateHomepageConfig({ announcement: { ...homepageConfig.announcement, linkUrl: e.target.value } }); }} /></Field></FormSection></div><aside><h2 className="mb-3">Local preview</h2><div className="au-preview"><div className="rounded-lg bg-primary text-on-primary p-4 text-sm"><strong>{homepageConfig.announcement.highlightText}</strong> {homepageConfig.announcement.text || 'Your announcement message'} {homepageConfig.announcement.linkText && <span className="underline ml-2">{homepageConfig.announcement.linkText} →</span>}</div><p className="au-muted text-xs mt-3">{homepageConfig.announcement.enabled ? 'This announcement is enabled in the local preview.' : 'The announcement is disabled in the local preview.'}</p></div></aside></div>}
 
-      {activeTab === 'collections' && <AdminList hideHeading title={route === 'deals' ? 'Deal products' : 'Featured products'} description="Select products for the local preview. Store prices stay the same." rows={products} searchText={p => `${p.name} ${p.sku} ${p.brandName}`} columns={[
+      {activeTab === 'collections' && <AdminList hideHeading title={route === 'deals' ? 'Deal products' : 'Featured products'} description="Choose up to 24 products to show first. Store prices stay the same." rows={products} searchText={p => `${p.name} ${p.sku} ${p.brandName}`} columns={[
         { key: 'name', label: 'Product', sortValue: p => p.name, render: p => <div className="au-product">{p.images[0] && <img src={p.images[0]} alt="" />}<div><strong>{p.name}</strong><small>{p.sku} · {p.brandName}</small></div></div> },
         { key: 'price', label: 'Price', sortValue: p => p.price, render: p => formatPrice(p.price) },
         { key: 'featured', label: 'Featured', render: p => <AdminButton aria-pressed={homepageConfig.featuredProductIds.includes(p.id)} variant={homepageConfig.featuredProductIds.includes(p.id) ? 'primary' : 'quiet'} onClick={() => handleToggleFeaturedProduct(p.id)}>{homepageConfig.featuredProductIds.includes(p.id) ? '✓ Featured' : 'Add to featured'}</AdminButton> },
         { key: 'deal', label: 'Deal', render: p => <AdminButton aria-pressed={homepageConfig.dealProductIds.includes(p.id)} variant={homepageConfig.dealProductIds.includes(p.id) ? 'primary' : 'quiet'} onClick={() => handleToggleDealProduct(p.id)}>{homepageConfig.dealProductIds.includes(p.id) ? '✓ In deals' : 'Add to deals'}</AdminButton> },
       ]} />}
-      {saveError && activeTab !== 'announcement' && <p role="alert" className="au-error">{saveError}</p>}
-      <SaveBar dirty={dirty || editingDirty} onSave={saveConfig} onDiscard={() => { setHomepageConfig(savedConfig); setEditingSlide(null); setSlideErrors({}); setImageError(''); setSaveError(''); }} label={activeTab === 'banner' ? 'Publish banners' : 'Save local preview'} />
+      {saveError && <p role="alert" className="au-error">{saveError}</p>}
+      {catalogue.error && <p role="alert" className="au-error">{catalogue.error} <AdminButton size="sm" onClick={catalogue.retry}>Retry</AdminButton></p>}
+      <SaveBar dirty={dirty || editingDirty} onSave={saveConfig} onDiscard={() => { setHomepageConfig(savedConfig); setEditingSlide(null); setSlideErrors({}); setImageError(''); setSaveError(''); }} label={activeTab === 'banner' ? 'Publish banners' : 'Save changes'} />
     </div>
   );
 };

@@ -1,6 +1,6 @@
 export const brandConfig = {
-  shopName: 'ComputerShop',
+  shopName: 'Shridhi Computech',
   tagline: 'PC Hardware & Systems',
-  logoPath: '/brand/shop-mark.svg',
-  logoAlt: 'ComputerShop hardware store logo',
+  logoPath: '/brand/shridhi-computech-logo.png',
+  logoAlt: 'Shridhi Computech logo',
 };

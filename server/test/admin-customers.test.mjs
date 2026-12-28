@@ -17,7 +17,7 @@ test('admin customer views and financial isolation',liveOptions,async t=>{
   const base=`http://127.0.0.1:${server.address().port}/api`;
   function client(){let cookie='',csrf='';return {get cookie(){return cookie},set cookie(v){cookie=v},async request(path,method='GET',body,extra={}){
     const response=await fetch(base+path,{method,headers:{Origin:config.FRONTEND_ORIGINS[0],Cookie:cookie,'X-CSRF-Token':csrf,...(body===undefined?{}:{'Content-Type':'application/json'}),...extra},body:body===undefined?undefined:JSON.stringify(body)});
-    if(response.headers.has('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];
+    if(response.headers.has('set-cookie'))cookie=response.headers.getSetCookie().find(c => c.includes('compshop.sid=')).split(';')[0];
     const data=response.status===204?null:await response.json();if(data?.csrfToken)csrf=data.csrfToken;return {status:response.status,data};
   }};}
   async function login(client,email){await client.request('/auth/csrf','POST',{}, {'X-CSRF-Bootstrap':'1'});return client.request('/auth/login','POST',{email,password});}
@@ -40,7 +40,11 @@ test('admin customer views and financial isolation',liveOptions,async t=>{
   const cancelled=await purchase();
   await db.collection('razorpayOrders').insertOne({_id:cancelled.id,customerId:first.id,provider:'razorpay-test',providerOrderId:'order_two',amountMinor:12000,currency:'INR'});
   await db.collection('razorpayPayments').insertOne({_id:'pay_Two',shopOrderId:cancelled.id,providerOrderId:'order_two',providerStatus:'captured',status:'paid',amountMinor:12000,currency:'INR'});
-  await orders.acceptVerifiedPayment({orderId:cancelled.id,reference:'pay_Two',amountMinor:12000,currency:'INR'});await orders.cancel(cancelled.id,first.id);const pending=await purchase();
+  await orders.acceptVerifiedPayment({orderId:cancelled.id,reference:'pay_Two',amountMinor:12000,currency:'INR'});await orders.cancel(cancelled.id,first.id);
+  // Cancellation puts the items back in the cart; start the next order from an empty one.
+  assert.equal((await db.collection('carts').findOne({_id:first.id})).lines[0].quantity,1);
+  await db.collection('carts').updateOne({_id:first.id},{$set:{lines:[]},$inc:{revision:1}});
+  const pending=await purchase();
   await db.collection('razorpayPayments').insertMany([{_id:'pay_One',shopOrderId:delivered.id,providerStatus:'captured',status:'paid',amountMinor:12000,currency:'INR'},
     {_id:'pay_Duplicate',shopOrderId:delivered.id,providerStatus:'captured',status:'reconciliation',amountMinor:12000,currency:'INR'},
     {_id:'pay_Failed',shopOrderId:pending.id,providerStatus:'failed',status:'failed',amountMinor:12000,currency:'INR'}]);

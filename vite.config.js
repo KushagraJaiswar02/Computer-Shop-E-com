@@ -15,7 +15,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    host: true,
+    // Loopback only. Use `vite --host` deliberately to test from another device on a trusted network.
     proxy: { '/api': 'http://127.0.0.1:3001' },
   },
 });

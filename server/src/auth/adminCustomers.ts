@@ -6,9 +6,12 @@ const escape=(value:string)=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const projection={_id:1,name:1,email:1,role:1,isActive:1,createdAt:1};
 const orderJoin:Document[]=[{$lookup:{from:'razorpayPayments',localField:'paymentReference',foreignField:'_id',as:'payment'}},
   {$set:{payment:{$first:'$payment'}}},{$lookup:{from:'razorpayRefunds',localField:'_id',foreignField:'_id',as:'refund'}},{$set:{refund:{$first:'$refund'}}},
+  {$lookup:{from:'razorpayExternalRefunds',localField:'_id',foreignField:'orderId',as:'external'}},
   {$set:{captured:{$and:[{$eq:['$payment.providerStatus','captured']},{$eq:['$payment.shopOrderId','$_id']},{$eq:['$payment.amountMinor','$totalMinor']},{$eq:['$payment.currency','$currency']}]},
-    refunded:{$and:[{$eq:['$refund.status','processed']},{$eq:['$refund.paymentId','$paymentReference']},{$eq:['$refund.amount','$totalMinor']}]}}},
-  {$set:{validRefund:{$and:['$captured','$refunded']}}}];
+    refunded:{$and:[{$eq:['$refund.status','processed']},{$eq:['$refund.paymentId','$paymentReference']},{$lte:['$refund.amount','$totalMinor']}]}}},
+  {$set:{validRefund:{$and:['$captured','$refunded']},externalMinor:{$cond:['$captured',
+    {$sum:{$map:{input:{$filter:{input:'$external',as:'row',cond:{$eq:['$$row.status','processed']}}},as:'row',in:'$$row.amount'}}},0]}}},
+  {$set:{returnedMinor:{$add:[{$cond:['$validRefund','$refund.amount',0]},'$externalMinor']}}}];
 export class AdminCustomers {
   constructor(private readonly db:Db) {}
   private async customer(id:string) {
@@ -31,7 +34,7 @@ export class AdminCustomers {
     const customer=await this.customer(id);
     const [result]=await this.db.collection('orders').aggregate([{$match:{customerId:id}},...orderJoin,
       {$group:{_id:null,totalOrders:{$sum:1},deliveredCount:{$sum:{$cond:[{$and:[{$eq:['$status','delivered']},{$eq:['$paymentStatus','paid']}]},1,0]}},
-        capturedMinor:{$sum:{$cond:['$captured','$payment.amountMinor',0]}},refundedMinor:{$sum:{$cond:['$validRefund','$refund.amount',0]}},
+        capturedMinor:{$sum:{$cond:['$captured','$payment.amountMinor',0]}},refundedMinor:{$sum:'$returnedMinor'},
         incompleteCount:{$sum:{$cond:[{$or:[{$and:[{$eq:['$paymentStatus','paid']},{$not:['$captured']}]},{$and:[{$eq:['$refund.status','processed']},{$not:['$validRefund']}]}]},1,0]}},
         mostRecentOrder:{$max:'$createdAt'}}}],{maxTimeMS:5000,allowDiskUse:true}).toArray();
     const stats=result ?? {totalOrders:0,deliveredCount:0,capturedMinor:0,refundedMinor:0,incompleteCount:0,mostRecentOrder:null};
@@ -44,7 +47,7 @@ export class AdminCustomers {
     const [rows,total]=await Promise.all([this.db.collection('orders').aggregate([{$match:filter},{$sort:{createdAt:-1,_id:-1}},{$skip:(page-1)*limit},{$limit:limit},...orderJoin,
       {$project:{_id:0,id:'$_id',createdAt:1,status:1,paymentStatus:1,totalMinor:1,currency:1,
         capturedMinor:{$cond:['$captured','$payment.amountMinor',null]},refundStatus:'$refund.status',
-        refundedMinor:{$cond:['$validRefund','$refund.amount',null]},pendingMinor:{$cond:[{$eq:['$paymentStatus','pending']},'$totalMinor',null]}}}],{maxTimeMS:5000}).toArray(),
+        refundedMinor:{$cond:[{$or:['$validRefund',{$gt:['$externalMinor',0]}]},'$returnedMinor',null]},pendingMinor:{$cond:[{$eq:['$paymentStatus','pending']},'$totalMinor',null]}}}],{maxTimeMS:5000}).toArray(),
       this.db.collection('orders').countDocuments(filter,{maxTimeMS:5000})]);
     return {orders:rows,total,page,limit};
   }

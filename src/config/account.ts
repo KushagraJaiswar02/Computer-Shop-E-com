@@ -7,7 +7,7 @@ export const accountConfig = {
   SHOW_MOCK_NOTICE: true,
   MOCK_LATENCY_MS: 240,
   STORAGE_KEY: 'compshop_mock_accounts_v1',
-  PASSWORD_MIN_LENGTH: 15,
+  PASSWORD_MIN_LENGTH: 8,
   MOBILE_QUERY: '(max-width: 767px)',
 };
 

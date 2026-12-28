@@ -31,7 +31,7 @@ test('authentication HTTP contracts', liveOptions, async t => {
       };
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       const res = await fetch(base + route, { method, headers, body: JSON.stringify(body) });
-      const set = res.headers.get('set-cookie');
+      const set = res.headers.getSetCookie().find(value => value.includes('compshop.sid='));
       if (set) jar.cookie = set.split(';')[0];
       const data = res.status === 204 ? null : await res.json();
       if (data?.csrfToken) jar.csrf = data.csrfToken;
@@ -303,17 +303,21 @@ test('authentication HTTP contracts', liveOptions, async t => {
     assert(results.filter(r => r.status === 'rejected').every(r => r.reason.status === 429));
   });
 
-  await t.test('login quota applies across fresh sessions and reports a retry interval', async () => {
-    const login = { email: 'quota@example.test', password };
-    for (let i = 0; i < 10; i++) {
+  await t.test('login quota applies across fresh sessions from one network without locking out other networks', async () => {
+    const account = { name: 'Quota Customer', email: 'quota@example.test', password };
+    const { registerCustomer } = await import('../dist/auth/service.js');
+    await registerCustomer(account);
+    const attacker = { 'X-Forwarded-For': '198.51.100.7' };
+    const attempt = async (secret, from = {}) => {
       const browser = client();
-      await browser.bootstrap();
-      assert.equal((await browser.request('login','POST',login)).status, 401);
-    }
-    const browser = client();
-    await browser.bootstrap();
-    const limited = await browser.request('login','POST',login);
+      await browser.request('csrf', 'POST', {}, { 'X-CSRF-Bootstrap': '1', ...from });
+      return browser.request('login', 'POST', { email: account.email, password: secret }, from);
+    };
+    // Progressive delays for one source are covered in login-protection.test.mjs.
+    for (let i = 0; i < 5; i++) assert.equal((await attempt('wrong-password-value', attacker)).status, 401);
+    const limited = await attempt(password, attacker);
     assert.equal(limited.status, 429);
     assert(Number(limited.headers.get('retry-after')) > 0);
+    assert.equal((await attempt(password)).status, 200);
   });
 });

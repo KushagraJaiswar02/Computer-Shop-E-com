@@ -4,7 +4,7 @@ export interface AccountUser {
   id: string; name: string; email: string; isActive: boolean; emailVerified: boolean; role: 'customer' | 'admin';
   capabilities?: { adminPanel: true };
 }
-export interface LoginInput { email: string; password: string; }
+export interface LoginInput { email: string; password: string; code?: string; }
 export interface RegisterInput extends LoginInput { name: string; }
 export interface PasswordInput { currentPassword: string; newPassword: string; confirmPassword: string; }
 export interface AccountBasket { wishlist: string[]; }
@@ -27,7 +27,7 @@ export interface ProductRequest {
   userId: string | null;
   createdAt: string;
   message: string;
-  status: 'Received' | 'Searching' | 'Available' | 'Unavailable';
+  status: HardwareEnquiry['status'] | 'Received' | 'Searching' | 'Available' | 'Unavailable';
   isMock: boolean;
 }
 export type AddressInput = Omit<CustomerAddress, 'id'>;
@@ -55,7 +55,7 @@ export interface OrdersService {
 }
 export interface RequestsService {
   listProductRequests(): Promise<ProductRequest[]>;
-  submitProductRequest(input: RequestInput): Promise<ProductRequest>;
+  submitProductRequest(input: RequestInput, requestId: string): Promise<{ id: string }>;
 }
 export interface AddressesService {
   list(): Promise<CustomerAddress[]>;

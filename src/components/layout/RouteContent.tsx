@@ -1,5 +1,6 @@
 import { Component, Suspense, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
+import { BootLoader } from '../common/BootLoader';
 
 class RouteErrorBoundary extends Component<{ pathname: string; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -28,7 +29,7 @@ export function RouteContent({ children, loading = 'Loading page…' }: { childr
   const { pathname } = useLocation();
   return (
     <RouteErrorBoundary pathname={pathname}>
-      <Suspense fallback={<p role="status" className="shop-container py-8">{loading}</p>}>{children}</Suspense>
+      <Suspense fallback={<BootLoader label={loading} />}>{children}</Suspense>
     </RouteErrorBoundary>
   );
 }

@@ -5,3 +5,9 @@ packages:
 allowBuilds:
   argon2: true
   esbuild@0.25.12: true
+
+# Patched releases for advisories in indirect dependencies. Remove once the parents require them.
+overrides:
+  axios@<1.22.0: 1.22.0
+  semver@<6.3.2: 6.3.2
+  postcss-selector-parser@<6.1.6: 6.1.6

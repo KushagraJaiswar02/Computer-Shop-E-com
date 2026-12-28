@@ -10,9 +10,9 @@ test('mobile admin navigation and database overview',async t=>{
  const csrf=await ctx.request.post(origin+'/api/auth/csrf',{headers:{Origin:origin,'X-CSRF-Bootstrap':'1'},data:{}}),token=(await csrf.json()).csrfToken;
  assert.equal((await ctx.request.post(origin+'/api/auth/login',{headers:{Origin:origin,'X-CSRF-Token':token},data:{email:'admin@example.test',password}})).status(),200);
  await page.setViewportSize({width:375,height:812});await go('/admin');
- await page.getByRole('heading',{name:'Your shop at a glance'}).waitFor();await page.getByText('Captured payments').waitFor();
+ await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();await page.getByText('Revenue',{exact:true}).waitFor();
  assert.equal(await page.getByText('Best viewed on desktop').count(),0);
- await page.getByRole('button',{name:'Open navigation'}).click();await page.getByRole('link',{name:'History',exact:true}).click();await page.getByRole('heading',{name:'History',exact:true}).waitFor();
- await page.getByRole('button',{name:'Open navigation'}).click();await page.getByRole('link',{name:'Archive',exact:true}).click();await page.getByText('No archived products.').waitFor();
+ await page.getByRole('button',{name:'Open navigation'}).click();await page.getByRole('link',{name:'Activity',exact:true}).click();await page.getByRole('heading',{name:'Activity log',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Open navigation'}).click();await page.getByRole('link',{name:'Archive',exact:true}).click();await page.getByText('No archived products',{exact:true}).waitFor();
  const dimensions=await page.evaluate(()=>({body:document.documentElement.scrollWidth,screen:innerWidth}));assert.ok(dimensions.body<=dimensions.screen,JSON.stringify(dimensions));
 });

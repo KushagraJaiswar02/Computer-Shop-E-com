@@ -22,6 +22,7 @@ const attemptFields = {id:'$attempt._id',internalPaymentId:'$attempt.internalPay
   createdAt:'$attempt.createdAt',updatedAt:'$attempt.updatedAt',verifiedAt:'$attempt.verifiedAt',failureCode:'$attempt.failureCode'};
 const refundFields = {orderId:'$refund._id',paymentId:'$refund.paymentId',amount:'$refund.amount',status:'$refund.status',
   providerRefundId:'$refund.providerRefundId',createdAt:'$refund.createdAt',updatedAt:'$refund.updatedAt',lastFailureAt:'$refund.lastFailureAt'};
+const retryFields = {sendAttempts:1,nextAttempt:1,lastError:1,needsAttentionAt:1,stoppedAt:1};
 
 /** Administrative reads only. This service never contacts the payment provider. */
 export class AdminPaymentReads {
@@ -52,7 +53,7 @@ export class AdminPaymentReads {
     if(!binding) throw new ApiError(404,'Payment order not found');
     const [attempts,refund,order]=await Promise.all([
       this.db.collection('razorpayPayments').find({shopOrderId:orderId},{projection:{_id:1,internalPaymentId:1,shopOrderId:1,providerOrderId:1,amountMinor:1,currency:1,providerStatus:1,status:1,failureCode:1,createdAt:1,updatedAt:1,verifiedAt:1},maxTimeMS:3000}).sort({createdAt:-1,_id:-1}).limit(100).toArray(),
-      this.db.collection('razorpayRefunds').findOne({_id:orderId} as never,{projection:{_id:1,paymentId:1,amount:1,status:1,providerRefundId:1,createdAt:1,updatedAt:1,lastFailureAt:1}}),
+      this.db.collection('razorpayRefunds').findOne({_id:orderId} as never,{projection:{_id:1,paymentId:1,amount:1,status:1,providerRefundId:1,createdAt:1,updatedAt:1,lastFailureAt:1,...retryFields}}),
       this.db.collection('orders').findOne({_id:orderId} as never,{projection:{_id:1,status:1,paymentStatus:1,customerId:1,'shippingAddress.fullName':1}}),
     ]);
     const paymentIds=attempts.map(a=>a._id);
@@ -61,7 +62,9 @@ export class AdminPaymentReads {
     const events=await this.db.collection('razorpayEvents').find({$or:conditions},{projection:{_id:1,status:1,createdAt:1,updatedAt:1,tries:1,
       'event.status':1,'event.providerPaymentId':1,'event.providerOrderId':1,'event.refundId':1,'event.occurredAtSeconds':1},maxTimeMS:3000}).sort({createdAt:-1,_id:-1}).limit(100).toArray();
     const customer=order && ObjectId.isValid(order.customerId) ? await this.db.collection('users').findOne({_id:new ObjectId(order.customerId)}, {projection:{email:1}}) : null;
-    return {binding,attempts,refund,events,order:order ? {id:order._id,status:order.status,paymentStatus:order.paymentStatus,
+    const externalRefunds=await this.db.collection('razorpayExternalRefunds').find({orderId},
+      {projection:{_id:1,amount:1,status:1,createdAt:1,updatedAt:1,releasedAt:1,releaseReason:1},maxTimeMS:3000}).sort({createdAt:-1}).limit(100).toArray();
+    return {binding,attempts,refund,externalRefunds,events,order:order ? {id:order._id,status:order.status,paymentStatus:order.paymentStatus,
       customerId:order.customerId,customerName:order.shippingAddress?.fullName,customerEmail:customer?.email ?? null} : null};
   }
   async refunds(query:ListQuery) {
@@ -74,12 +77,14 @@ export class AdminPaymentReads {
     const pipeline:Document[]=[{$match:match},{$sort:sort},{$facet:{items:[...pages(query),{$set:{shopOrderId:'$_id'}},...lookupOrder,
       {$lookup:{from:'orderHistory',let:{orderId:'$_id'},pipeline:[{$match:{$expr:{$and:[{$eq:['$orderId','$$orderId']},{$in:['$action',['cancelled','returned']]}]}}},
         {$sort:{at:-1}},{$limit:1},{$project:{reason:1}}],as:'reasonEvent'}},
-      {$project:{_id:0,orderId:'$_id',paymentId:1,amount:1,status:1,providerRefundId:1,createdAt:1,updatedAt:1,lastFailureAt:1,
+      {$project:{_id:0,orderId:'$_id',paymentId:1,amount:1,status:1,providerRefundId:1,createdAt:1,updatedAt:1,lastFailureAt:1,...retryFields,
         reason:{$first:'$reasonEvent.reason'},order:orderFields}}],count:[{$count:'value'}]}}];
     const [result]=await this.db.collection('razorpayRefunds').aggregate(pipeline,{maxTimeMS:5000}).toArray();
     return {refunds:result.items,total:result.count[0]?.value ?? 0,page:query.page,limit:query.limit};
   }
   async exceptions(page:number,limit:number) {
+    // A capture whose refund has been processed needs nothing more from staff.
+    const returned={$and:[{$eq:['$refund.status','processed']},{$eq:['$refund.paymentId','$_id']}]};
     const pipeline:Document[]=[{$lookup:{from:'orders',localField:'shopOrderId',foreignField:'_id',as:'order'}},{$set:{order:{$first:'$order'}}},
       {$lookup:{from:'razorpayOrders',localField:'shopOrderId',foreignField:'_id',as:'binding'}},{$set:{binding:{$first:'$binding'}}},
       {$lookup:{from:'razorpayRefunds',localField:'shopOrderId',foreignField:'_id',as:'refund'}},{$set:{refund:{$first:'$refund'}}},
@@ -88,19 +93,28 @@ export class AdminPaymentReads {
         {$cond:[{$eq:[{$ifNull:['$binding',null]},null]},'missing_binding',null]},
         {$cond:[{$and:[{$ne:[{$ifNull:['$order',null]},null]},{$or:[{$ne:['$amountMinor','$order.totalMinor']},{$ne:['$currency','$order.currency']}]}]},'amount_or_currency_mismatch',null]},
         {$cond:[{$and:[{$ne:[{$ifNull:['$binding',null]},null]},{$ne:['$providerOrderId','$binding.providerOrderId']}]},'provider_order_mismatch',null]},
-        {$cond:[{$eq:['$status','reconciliation']},'reconciliation_required',null]},
+        {$cond:[{$and:[{$eq:['$status','reconciliation']},{$not:[returned]}]},'reconciliation_required',null]},
         {$cond:[{$eq:['$status','processing']},'outcome_pending_investigation',null]},
-        {$cond:[{$and:[{$eq:['$providerStatus','captured']},{$ne:[{$ifNull:['$order',null]},null]},{$in:['$order.status',['awaiting_payment','expired']]}]},'capture_order_needs_investigation',null]},
+        {$cond:[{$and:[{$eq:['$providerStatus','captured']},{$ne:[{$ifNull:['$order',null]},null]},{$in:['$order.status',['awaiting_payment','expired']]},{$not:[returned]}]},'capture_order_needs_investigation',null]},
         {$cond:[{$and:[{$eq:['$status','paid']},{$ne:[{$ifNull:['$order',null]},null]},{$ne:['$order.paymentStatus','paid']}]},'payment_order_status_mismatch',null]},
       ],as:'issue',cond:{$ne:['$$issue',null]}}}}},{$match:{'issues.0':{$exists:true}}},
       {$project:{_id:0,kind:{$literal:'payment'},paymentId:'$_id',orderId:'$shopOrderId',providerOrderId:1,status:1,providerStatus:1,updatedAt:1,issues:1,orderStatus:'$order.status',orderPaymentStatus:'$order.paymentStatus',refundStatus:'$refund.status'}},
       {$unionWith:{coll:'razorpayRefunds',pipeline:[{$lookup:{from:'razorpayPayments',localField:'paymentId',foreignField:'_id',as:'attempt'}},
-        {$set:{attempt:{$first:'$attempt'}}},{$set:{issues:{$filter:{input:[
+        {$lookup:{from:'razorpayExternalRefunds',localField:'_id',foreignField:'orderId',as:'external'}},
+        {$set:{attempt:{$first:'$attempt'},externalMinor:{$sum:{$map:{input:{$filter:{input:'$external',as:'row',cond:{$ne:['$$row.status','failed']}}},as:'row',in:'$$row.amount'}}}}},{$set:{issues:{$filter:{input:[
           {$cond:[{$eq:[{$ifNull:['$attempt',null]},null]},'refund_missing_payment',null]},
-          {$cond:[{$and:[{$ne:[{$ifNull:['$attempt',null]},null]},{$or:[{$ne:['$attempt.shopOrderId','$_id']},{$ne:['$attempt.amountMinor','$amount']}]}]},'refund_payment_mismatch',null]},
+          {$cond:[{$and:[{$ne:[{$ifNull:['$attempt',null]},null]},{$or:[{$ne:['$attempt.shopOrderId','$_id']},{$ne:['$attempt.amountMinor',{$add:['$amount','$externalMinor']}]}]}]},'refund_payment_mismatch',null]},
           {$cond:[{$in:['$status',['requested','pending','failed']]},'refund_needs_followup',null]},
         ],as:'issue',cond:{$ne:['$$issue',null]}}}}},{$match:{'issues.0':{$exists:true}}},
-        {$project:{_id:0,kind:{$literal:'refund'},paymentId:1,orderId:'$_id',status:1,refundStatus:'$status',updatedAt:1,issues:1}}]}},
+        {$project:{_id:0,kind:{$literal:'refund'},paymentId:1,orderId:'$_id',status:1,refundStatus:'$status',updatedAt:1,issues:1,lastError:'$lastError.message',stoppedAt:1,needsAttentionAt:1}}]}},
+      {$unionWith:{coll:'razorpayExternalRefunds',pipeline:[{$match:{status:{$ne:'failed'},releasedAt:{$exists:false}}},
+        {$lookup:{from:'orders',localField:'orderId',foreignField:'_id',as:'order'}},{$set:{order:{$first:'$order'}}},
+        {$match:{'order.status':{$nin:['cancelled','returned','expired','delivered']}}},
+        {$project:{_id:0,kind:{$literal:'external_refund'},refundId:'$_id',paymentId:1,orderId:1,amountMinor:'$amount',status:1,refundStatus:'$status',updatedAt:1,
+          issues:{$literal:['external_refund_needs_review']},orderStatus:'$order.status',orderPaymentStatus:'$order.paymentStatus'}}]}},
+      {$unionWith:{coll:'razorpayEvents',pipeline:[{$match:{status:'retry',tries:{$gte:3}}},
+        {$project:{_id:0,kind:{$literal:'event'},orderId:{$literal:'unknown'},paymentId:'$event.providerPaymentId',providerOrderId:'$event.providerOrderId',status:1,updatedAt:1,
+          issues:{$literal:['webhook_event_not_applied']}}}]}},
       {$unionWith:{coll:'razorpayOrders',pipeline:[{$lookup:{from:'orders',localField:'_id',foreignField:'_id',as:'order'}},
         {$lookup:{from:'razorpayPayments',localField:'_id',foreignField:'shopOrderId',as:'attempts'}},
         {$match:{$or:[{'order.0':{$exists:false},'attempts.0':{$exists:false}},{paymentCheckOutcome:{$in:['error','mismatch','unresolved']}}]}},

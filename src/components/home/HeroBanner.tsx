@@ -58,7 +58,7 @@ export const HeroBanner: React.FC = () => {
     textPosition: 'left' | 'right';
   }> = {
     home: {
-      eyebrow: 'HOME', title: 'Welcome to ComputerShop', description: 'Explore the hardware collections in our store.',
+      eyebrow: 'HOME', title: 'Welcome to Shridhi Computech', description: 'Explore the hardware collections in our store.',
       ctaLabel: 'Explore the catalog', ctaUrl: '/shop',
       imageUrl: homeProduct?.images[0] || '', imageAlt: homeProduct?.name || '',
       imagePosition: 'center center', textPosition: 'left',

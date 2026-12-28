@@ -12,18 +12,43 @@ import { createApp } from '../dist/app.js';
 import { registerCustomer } from '../dist/auth/service.js';
 import { provisionFirstAdmin } from '../dist/auth/provisionAdmin.js';
 import { liveDatabase, liveOptions } from './live-database.mjs';
+import { stripMetadata } from '../dist/catalog/metadata.js';
 
-const VALID_PNG = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-]);
-const VALID_JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
-const VALID_WEBP = Buffer.concat([
-  Buffer.from('RIFF'),
-  Buffer.from([0x24, 0x00, 0x00, 0x00]),
-  Buffer.from('WEBP'),
-  Buffer.from('VP8 '),
-]);
+// Complete 1x1 images: uploads are parsed to remove metadata, so header-only stubs are not accepted.
+const chunk = (type, data) => { const size = Buffer.alloc(4); size.writeUInt32BE(data.length);
+  return Buffer.concat([size, Buffer.from(type), data, Buffer.alloc(4)]); };
+const PNG_HEAD = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const IHDR = chunk('IHDR', Buffer.from([0,0,0,1, 0,0,0,1, 8,0,0,0,0]));
+const IDAT = chunk('IDAT', Buffer.from([0x78,0x9c,0x63,0x00,0x00,0x00,0x02,0x00,0x01]));
+const IEND = chunk('IEND', Buffer.alloc(0));
+const VALID_PNG = Buffer.concat([PNG_HEAD, IHDR, IDAT, IEND]);
+const segment = (marker, data) => Buffer.concat([Buffer.from([0xff, marker, (data.length + 2) >> 8, (data.length + 2) & 255]), data]);
+const JFIF = segment(0xe0, Buffer.from('JFIF\0\x01\x01\0\0\x01\0\x01\0\0', 'latin1'));
+const SCAN = Buffer.concat([segment(0xda, Buffer.from([1,1,0,0,63,0])), Buffer.from([0x12,0xff,0x00,0x34]), Buffer.from([0xff,0xd9])]);
+const VALID_JPEG = Buffer.concat([Buffer.from([0xff,0xd8]), JFIF, SCAN]);
+const riff = (...chunks) => { const body = Buffer.concat([Buffer.from('WEBP'), ...chunks]); const size = Buffer.alloc(4);
+  size.writeUInt32LE(body.length); return Buffer.concat([Buffer.from('RIFF'), size, body]); };
+const part = (type, data) => { const size = Buffer.alloc(4); size.writeUInt32LE(data.length);
+  return Buffer.concat([Buffer.from(type), size, data, Buffer.alloc(data.length & 1)]); };
+const VALID_WEBP = riff(part('VP8L', Buffer.from([0x2f,0,0,0,0,0])));
+
+test('uploaded images lose location and camera metadata but keep orientation', () => {
+  const secret = Buffer.from('GPS 18.5204N 73.8567E');
+  const exif = turn => Buffer.concat([Buffer.from('Exif\0\0', 'latin1'),
+    Buffer.from([0x4d,0x4d,0,42,0,0,0,8,0,1,1,0x12,0,3,0,0,0,1,0,turn,0,0,0,0,0,0]), secret]);
+  const jpeg = stripMetadata(Buffer.concat([Buffer.from([0xff,0xd8]), JFIF, segment(0xe1, exif(6)), segment(0xfe, secret), SCAN, secret]), 'jpg');
+  assert.equal(jpeg.includes(secret), false);
+  assert.ok(jpeg.includes(Buffer.from([1,0x12,0,3,0,0,0,1,0,6])), 'orientation is kept');
+  assert.ok(jpeg.includes(SCAN));
+  assert.deepEqual(stripMetadata(Buffer.concat([PNG_HEAD, IHDR, chunk('tEXt', secret), IDAT, chunk('eXIf', secret), IEND, secret]), 'png'), VALID_PNG);
+  const webp = stripMetadata(riff(part('VP8X', Buffer.from([0x0c,0,0,0,0,0,0,0,0,0])), part('VP8L', Buffer.from([0x2f,0,0,0,0,0])), part('EXIF', secret), part('XMP ', secret)), 'webp');
+  assert.equal(webp.includes(secret), false);
+  assert.equal(webp[20], 0);
+  assert.equal(webp.readUInt32LE(4), webp.length - 8);
+  for (const [bytes, format] of [[VALID_PNG, 'png'], [VALID_JPEG, 'jpg'], [VALID_WEBP, 'webp']]) assert.deepEqual(stripMetadata(bytes, format), bytes);
+  assert.throws(() => stripMetadata(Buffer.concat([PNG_HEAD, IHDR]), 'png'));
+  assert.throws(() => stripMetadata(Buffer.from([0xff,0xd8,0xff,0xe0,0xff,0xff,0,0,0,0,0,0]), 'jpg'));
+});
 
 test('detectImageFormat validates JPEG, PNG, WebP magic bytes and rejects invalid payloads', () => {
   assert.deepEqual(detectImageFormat(VALID_PNG), { ext: 'png', mimeType: 'image/png' });
@@ -127,7 +152,7 @@ test('media uploads, brand CRUD, inline brand creation, and multi-image products
           },
           body: body === undefined ? undefined : JSON.stringify(body),
         });
-        if (res.headers.has('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0];
+        if (res.headers.has('set-cookie')) cookie = res.headers.getSetCookie().find(c => c.includes('compshop.sid=')).split(';')[0];
         const data = res.status === 204 ? null : await res.json();
         if (data?.csrfToken) csrf = data.csrfToken;
         return { status: res.status, data };
@@ -175,6 +200,12 @@ test('media uploads, brand CRUD, inline brand creation, and multi-image products
   const served = await fetch(`http://127.0.0.1:${server.address().port}${up1.data.media.url}`);
   assert.equal(served.status, 200);
   assert.equal(served.headers.get('x-content-type-options'), 'nosniff');
+
+  // A redeploy starts with an empty disk: the image must still be served, byte for byte.
+  await rm(uploadDir, { recursive: true, force: true });
+  const redeployed = await fetch(`http://127.0.0.1:${server.address().port}${up1.data.media.url}`);
+  assert.equal(redeployed.status, 200);
+  assert.deepEqual(Buffer.from(await redeployed.arrayBuffer()), VALID_PNG);
 
   // Brand CRUD + duplicate prevention
   const cat = await admin.json('/admin/categories', 'POST', { slug: 'gpus', name: 'GPUs' });
@@ -234,4 +265,7 @@ test('media uploads, brand CRUD, inline brand creation, and multi-image products
   // Brand & used media cannot be deleted while referenced
   assert.equal((await admin.json('/admin/brands/nvidia', 'DELETE', {})).status, 409);
   assert.equal((await admin.json(`/admin/media/${up1.data.media.id}`, 'DELETE', {})).status, 409);
+  const spare = await admin.upload('/admin/media', VALID_PNG, 'spare.png', 'image/png');
+  assert.equal((await admin.json(`/admin/media/${spare.data.media.id}`, 'DELETE', {})).status, 204);
+  assert.equal(await connection.db.collection('mediaFiles').countDocuments(), 2);
 });

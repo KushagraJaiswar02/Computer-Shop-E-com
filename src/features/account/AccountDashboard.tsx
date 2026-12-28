@@ -193,13 +193,13 @@ export const AccountDashboard: React.FC = () => {
           </div>
 
           {requests.loading ? (
-            <p className="text-xs text-muted py-4">Loading local requests…</p>
+            <p className="text-xs text-muted py-4">Loading requests…</p>
           ) : requests.error ? (
             <AccountError message={requests.error} retry={requests.reload} />
           ) : recentRequests.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border dark:border-border p-6 text-center">
               <p className="text-sm font-medium text-muted">
-                No local demo product requests yet.
+                No product requests yet.
               </p>
               <Link to="/enquiry?request=product" className={`${linkClass} mt-2`}>
                 Request a Product
@@ -227,7 +227,7 @@ export const AccountDashboard: React.FC = () => {
           )}
 
           <p className="mt-3 text-[11px] text-muted">
-            Demo requests are stored only in this browser and are not sent to a retailer.
+            Requests you send while signed in are listed here.
           </p>
         </section>
       </div>

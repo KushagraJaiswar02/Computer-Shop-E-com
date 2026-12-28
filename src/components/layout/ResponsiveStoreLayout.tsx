@@ -7,6 +7,7 @@ import { CartDrawer } from '../../features/cart/CartDrawer';
 import { KeyboardShortcutsModal } from '../shortcuts/KeyboardShortcutsModal';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
 import { TechnicalBackground } from '../home/TechnicalBackground';
+import { AnnouncementBar } from './AnnouncementBar';
 import { RouteContent } from './RouteContent';
 
 
@@ -19,9 +20,9 @@ const StoreShell: React.FC = () => {
   const isMobile = useMediaQuery('(max-width: 767px)');
   const isHomepage = useLocation().pathname === '/';
   useKeyboardShortcuts();
-  if (isMobile) return <RouteContent loading="Loading mobile store…"><MobileStoreShell /></RouteContent>;
+  if (isMobile) return <RouteContent loading="Loading mobile store…"><AnnouncementBar /><MobileStoreShell /></RouteContent>;
   const content = <RouteContent><Outlet /></RouteContent>;
-  return <div className="storefront-app min-h-screen flex flex-col bg-background dark:bg-background text-main dark:text-main transition-colors"><Header/><CartDrawer/><KeyboardShortcutsModal/>{isHomepage ? <div className="homepage-background-context relative isolate flex flex-1 flex-col"><TechnicalBackground/><main className="relative z-10 flex-1">{content}</main><Footer homeBackground/></div> : <><main className="flex-1">{content}</main><Footer/></>}</div>;
+  return <div className="storefront-app min-h-screen flex flex-col bg-background dark:bg-background text-main dark:text-main transition-colors"><AnnouncementBar/><Header/><CartDrawer/><KeyboardShortcutsModal/>{isHomepage ? <div className="homepage-background-context relative isolate flex flex-1 flex-col"><TechnicalBackground/><main className="relative z-10 flex-1">{content}</main><Footer homeBackground/></div> : <><main className="flex-1">{content}</main><Footer/></>}</div>;
 };
 
 const MobilePages = lazy(() => import('../../mobile/MobilePages'));

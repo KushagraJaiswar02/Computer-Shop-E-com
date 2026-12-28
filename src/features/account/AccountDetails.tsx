@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { KeyRound, Mail, UserRound } from 'lucide-react';
 import { useAuth } from './useAuth';
-import { errorMessage, FieldErrors, validatePassword } from '../../services/account/validation';
+import { errorMessage, FieldErrors, getPasswordStrength, validatePassword } from '../../services/account/validation';
 import { AccountField, buttonClass, FormMessage, panelClass } from './AccountUi';
 import { accountConfig } from '../../config/account';
 import { AccountAddresses } from './AccountAddresses';
@@ -45,6 +45,10 @@ export const AccountDetails: React.FC = () => {
   const [passwordErrors, setPasswordErrors] = useState<FieldErrors>({});
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState({ error: '', success: '' });
+  const passwordStrength = useMemo(
+    () => getPasswordStrength(passwords.newPassword),
+    [passwords.newPassword]
+  );
 
   const changePassword = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -144,16 +148,41 @@ export const AccountDetails: React.FC = () => {
           />
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <AccountField
-              label="New password"
-              name="newPassword"
-              required
-              type="password"
-              autoComplete="new-password"
-              value={passwords.newPassword}
-              onChange={(newPassword) => setPasswords((current) => ({ ...current, newPassword }))}
-              error={passwordErrors.newPassword}
-            />
+            <div>
+              <AccountField
+                label="New password"
+                name="newPassword"
+                required
+                type="password"
+                autoComplete="new-password"
+                placeholder={`At least ${accountConfig.PASSWORD_MIN_LENGTH} characters`}
+                value={passwords.newPassword}
+                onChange={(newPassword) => setPasswords((current) => ({ ...current, newPassword }))}
+                error={passwordErrors.newPassword}
+              />
+              {passwordStrength.score > 0 && (
+                <div className="mt-2 space-y-1">
+                  <div className="grid grid-cols-4 gap-1" aria-hidden="true">
+                    {[1, 2, 3, 4].map((seg) => (
+                      <span
+                        key={seg}
+                        className={`h-1 rounded-full ${
+                          seg <= passwordStrength.score
+                            ? passwordStrength.barClass
+                            : 'bg-border dark:bg-border'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className={`text-[11px] font-medium ${passwordStrength.textClass}`}>
+                    {passwordStrength.label}
+                  </p>
+                </div>
+              )}
+              <p className="mt-1 text-[11px] text-muted">
+                Use {accountConfig.PASSWORD_MIN_LENGTH} to 128 characters.
+              </p>
+            </div>
             <AccountField
               label="Confirm new password"
               name="confirmPassword"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, NetworkError } from '../../services/api';
 import { useAuth } from '../account/useAuth';
 import { formatPrice } from '../../lib/utils';
@@ -10,11 +10,12 @@ import { AccountError, AccountSkeleton, AccountStatus, buttonClass, EmptyAccount
 import { formatDate } from '../../lib/utils';
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock, CreditCard, MapPin, Package, RefreshCw, ShoppingBag, XCircle } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useCart } from '../cart/useCart';
 import { ProductImage } from '../../components/common/ProductImage';
 export type Item = { productId:string; sku:string; name:string; quantity:number; unitPriceMinor:number; lineTotalMinor:number };
 export type Order = { id:string; status:string; paymentMethod:'cod'|'online'; paymentStatus:string; items:Item[];
   currency:'INR'; shippingAddress:{fullName:string;street:string;city:string;state:string;postalCode:string;phone:string};
-  totalMinor:number; createdAt:string; expiresAt:string|null; confirmedAt?:string; processingAt?:string;
+  totalMinor:number; createdAt:string; expiresAt:string|null; receivedAt?:string; confirmedAt?:string; processingAt?:string; dispatchedAt?:string;
   shippedAt?:string; deliveredAt?:string; cancelledAt?:string; returnedAt?:string };
 export const amount = (minor:number) => formatPrice(minor/100);
 export const message = (e:unknown) => e instanceof Error ? e.message : 'Could not load this order.';
@@ -107,6 +108,8 @@ function OrderDetail({orderKey}:{orderKey:string}) {
   const [launchUnresolved,setLaunchUnresolved] = useState(location.state?.setupUnresolved===true);
   const polls=useRef(0);
   const { products } = useStore();
+  const cart = useCart();
+  const navigate = useNavigate();
   const order = data?.order;
   const payment=data?.payment;
   useEffect(()=>{polls.current=0;},[order?.status,payment?.refundStatus]);
@@ -151,15 +154,37 @@ function OrderDetail({orderKey}:{orderKey:string}) {
   async function cancel() {
     if(lock.current || error)return;
     lock.current=true;setBusy(true);setFailure('');
-    try { await api(path+'/cancel' as `/api/${string}`,'POST',{},AbortSignal.timeout(25000)); }
+    try { await api(path+'/cancel' as `/api/${string}`,'POST',{},AbortSignal.timeout(25000)); cart.refresh(); }
     catch(e){setFailure(cancellationMessage(e));}finally{lock.current=false;setBusy(false);reload();}
+  }
+  async function reorder() {
+    if (lock.current || !order) return;
+    lock.current = true; setBusy(true); setFailure('');
+    let added = 0;
+    const failed: string[] = [];
+    try {
+      for (const item of order.items) {
+        try {
+          await api('/api/cart/items', 'POST', { productId: item.productId, quantity: item.quantity }, AbortSignal.timeout(25000));
+          added++;
+        } catch {
+          failed.push(item.name);
+        }
+      }
+      cart.refresh();
+      if (added > 0 && failed.length === 0) navigate('/cart');
+      else if (added > 0) setFailure(`Added ${added} item(s) to cart. Unavailable: ${failed.join(', ')}.`);
+      else setFailure('None of the items from this order could be added back to your cart.');
+    } finally { lock.current = false; setBusy(false); }
   }
   const isConfirmed = order?.status === 'confirmed' || order?.paymentStatus === 'paid';
   const isCancelledOrExpired = order?.status === 'cancelled' || order?.status === 'expired';
   const timelineEvents = order ? [
     { label: 'Placed', time: order.createdAt },
     ...(order.confirmedAt ? [{ label: 'Confirmed', time: order.confirmedAt }] : []),
+    ...(order.receivedAt ? [{ label: 'Received', time: order.receivedAt }] : []),
     ...(order.processingAt ? [{ label: 'Processing', time: order.processingAt }] : []),
+    ...(order.dispatchedAt ? [{ label: 'Dispatched', time: order.dispatchedAt }] : []),
     ...(order.shippedAt ? [{ label: 'Shipped', time: order.shippedAt }] : []),
     ...(order.deliveredAt ? [{ label: 'Delivered', time: order.deliveredAt }] : []),
     ...(order.cancelledAt ? [{ label: 'Cancelled', time: order.cancelledAt }] : []),
@@ -237,9 +262,10 @@ function OrderDetail({orderKey}:{orderKey:string}) {
           </section>
 
           <section className={`${panelClass} space-y-3`}>
+            {order.status === 'cancelled' && <button type="button" disabled={busy} onClick={reorder} className={`${buttonClass} w-full`}><RefreshCw className="w-4 h-4" aria-hidden="true" /><span>{busy ? 'Adding to cart…' : 'Reorder'}</span></button>}
             <Link to="/account/orders" className={`${buttonClass} w-full`}><Package className="w-4 h-4" aria-hidden="true" /><span>View My Orders</span></Link>
             <Link to="/shop" className={`${secondaryClass} w-full`}><ShoppingBag className="w-4 h-4" aria-hidden="true" /><span>Continue Shopping</span></Link>
-            {['awaiting_payment','confirmed','processing'].includes(order.status) && <button type="button" aria-disabled={!!error} disabled={busy} onClick={cancel} className="w-full min-h-10 rounded-xl border border-danger/40 bg-danger/10 px-4 py-2 text-xs font-semibold text-danger-ink hover:bg-danger/15 disabled:opacity-50 transition-colors">Cancel order</button>}
+            {['awaiting_payment','received','confirmed','processing'].includes(order.status) && <button type="button" aria-disabled={!!error} disabled={busy} onClick={cancel} className="w-full min-h-10 rounded-xl border border-danger/40 bg-danger/10 px-4 py-2 text-xs font-semibold text-danger-ink hover:bg-danger/15 disabled:opacity-50 transition-colors">Cancel order</button>}
           </section>
         </aside>
       </div>

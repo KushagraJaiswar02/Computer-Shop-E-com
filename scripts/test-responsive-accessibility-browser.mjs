@@ -77,7 +77,7 @@ test('responsive storefront, account routes and mobile filter focus use real cat
     await page.getByRole('heading',{name:product.name,exact:true}).waitFor();
     await fits(page,`Product ${width}`);
     await go('/cart');
-    await page.getByRole('link',{name:'Review checkout'}).waitFor();
+    await page.getByRole('link',{name:/^(Review|Proceed to) checkout$/i}).waitFor();
     await fits(page,`Cart ${width}`);
     await go('/checkout');
     await page.getByLabel('Full name',{exact:true}).waitFor();
@@ -96,14 +96,15 @@ test('responsive storefront, account routes and mobile filter focus use real cat
     await go('/account/addresses');
     await page.getByText(/Saved-address management is unavailable/).waitFor();
     await go('/account/requests');
-    await page.getByText(/No demo product requests/).waitFor();
+    await page.getByText(/No product requests/).waitFor();
     await go('/account/unrecognized');
     await page.getByRole('heading',{name:'Account page not found'}).waitFor();
     await page.getByRole('link',{name:'Back to account'}).waitFor();
   }
   for (const width of widths.filter(width=>width<768)) {
     await viewport(page,width);
-    await go('/shop');
+    // Phones keep the filter sheet on category listings; /shop has an inline filter bar.
+    await go('/category/graphics-cards/nvidia-geforce');
     const filters=page.getByRole('button',{name:/^Filters/});
     await filters.focus();
     await page.keyboard.press('Enter');
@@ -122,7 +123,7 @@ test('responsive storefront, account routes and mobile filter focus use real cat
     await dialog.getByLabel('In stock',{exact:true}).focus();
     await page.keyboard.press('Space');
     await apply.press('Enter');
-    await page.waitForURL('**/shop?inStock=true');
+    await page.waitForURL('**/category/graphics-cards/nvidia-geforce?inStock=true');
     await dialog.waitFor({state:'detached'});
     await waitForFocus(page,filters);
     await filters.press('Enter');
@@ -163,7 +164,11 @@ test('admin operations and dialog focus fit compact and desktop viewports',async
     assert.equal(await focused(editor.getByLabel('Product name')),true);
     const cancel=editor.getByRole('button',{name:'Cancel',exact:true});
     await cancel.focus();
-    if (width<=430) assert.ok(await editor.evaluate(el=>el.scrollHeight>el.clientHeight && el.scrollTop>0));
+    // The save bar is sticky, so the focused action is on screen without the form having to scroll to its end.
+    if (width<=430) {
+      assert.ok(await editor.evaluate(el=>el.scrollHeight>el.clientHeight));
+      assert.ok(await cancel.evaluate(button=>{const box=button.getBoundingClientRect();return box.top>=0 && box.bottom<=innerHeight;}));
+    }
     await page.keyboard.press('Tab');
     assert.equal(await focused(editor.getByRole('button',{name:'Close dialog'})),true);
     await page.keyboard.press('Escape');
@@ -177,7 +182,7 @@ test('admin operations and dialog focus fit compact and desktop viewports',async
     await page.getByRole('button',{name:'Save adjustment'}).waitFor();
     await fits(page,`Inventory detail ${width}`);
     for (const [path,button,heading] of [
-      ['/admin/orders','View order',`Order ${order.id}`],
+      ['/admin/orders','View order',/^Order /],
       ['/admin/customers','View customer',/Customer/],
       ['/admin/payments','View payment',`Payment for order ${order.id}`],
       ['/admin/refunds','View refund','Refund details'],
@@ -209,9 +214,9 @@ test('admin operations and dialog focus fit compact and desktop viewports',async
   await page.getByRole('button',{name:'Search orders'}).click();
   const searchDialog=page.getByRole('dialog',{name:'Search orders'});
   await searchDialog.getByRole('textbox',{name:'Order search'}).fill('no-matching-order');
-  await searchDialog.getByRole('link',{name:/Search orders/}).press('Enter');
+  await searchDialog.getByRole('button',{name:/Search/}).press('Enter');
   await page.waitForURL('**/admin/orders?q=no-matching-order');
-  await page.getByText('No orders match these filters.').waitFor();
+  await page.getByText('No orders match these filters',{exact:true}).waitFor();
   assert.equal(await orderSearch.inputValue(),'no-matching-order');
 
   await go('/admin/products?action=add');

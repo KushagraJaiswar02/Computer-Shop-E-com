@@ -24,7 +24,7 @@ test('Razorpay window dismissal, failure and lost verification response recover 
   await page.route('https://checkout.razorpay.com/v1/checkout.js',route=>route.fulfill({contentType:'application/javascript',
     body:`window.Razorpay=class {constructor(options){this.options=options;window.testPopup=this;}open(){window.opens=(window.opens||0)+1;}on(_,cb){this.fail=cb;}close(){this.options.modal.ondismiss();}}`}));
   await go('/checkout');
-  for(const [label,value] of Object.entries({'Full name':'Test Buyer','Street address':'1 Main Road',City:'Pune',State:'MH','Postal code':'411001','Phone number':'9123456789'}))
+  for(const [label,value] of Object.entries({'Full name':'Test Buyer','Street address':'1 Main Road',City:'Pune',State:'MH','Pincode (Postal code)':'411001','Phone number':'9123456789'}))
     await page.getByLabel(label,{exact:true}).fill(value);
   await page.getByRole('button',{name:'Pay with Razorpay'}).evaluate(b=>{b.click();b.click();});
   await page.waitForFunction(()=>window.opens===1);
@@ -141,7 +141,7 @@ test('online checkout recovery on desktop and mobile',async t=>{
   });
   assert.equal((await post('cart/items',{productId:'board',quantity:1},csrf)).status(),200);
   await page.reload();
-  for(const [label,value] of Object.entries({'Full name':'Test Buyer','Street address':'1 Main Road',City:'Pune',State:'MH','Postal code':'411001','Phone number':'9123456789'}))
+  for(const [label,value] of Object.entries({'Full name':'Test Buyer','Street address':'1 Main Road',City:'Pune',State:'MH','Pincode (Postal code)':'411001','Phone number':'9123456789'}))
     await page.getByLabel(label,{exact:true}).fill(value);
   await page.getByRole('button',{name:'Continue to payment setup'}).click();
   await page.getByText('No order request was sent.',{exact:false}).waitFor();
@@ -155,9 +155,9 @@ test('online checkout recovery on desktop and mobile',async t=>{
     if(mobile)await page.setViewportSize({width:390,height:844});
     assert.equal((await post('cart/items',{productId:'board',quantity:1},csrf)).status(),200);
     await go('/cart');
-    await page.getByRole('link',{name:'Review checkout'}).click();
-    await page.getByText('Total ₹123.45',{exact:true}).waitFor();
-    for(const [label,value] of Object.entries({'Full name':'Test Buyer','Street address':'1 Main Road',City:'Pune',State:'MH','Postal code':'411001','Phone number':'9123456789'}))
+    await page.getByRole('link',{name:/^(Review|Proceed to) checkout$/i}).click();
+    await page.locator('aside strong.price').filter({hasText:/^₹123.45$/}).waitFor();
+    for(const [label,value] of Object.entries({'Full name':'Test Buyer','Street address':'1 Main Road',City:'Pune',State:'MH','Pincode (Postal code)':'411001','Phone number':'9123456789'}))
       await page.getByLabel(label,{exact:true}).fill(value);
     if(!mobile){
       let sends=0;
@@ -189,7 +189,7 @@ test('online checkout recovery on desktop and mobile',async t=>{
       assert.equal(recoveredRequest,created.checkoutRequestId);
       await page.unroute('**/api/checkout');
       await page.getByRole('button',{name:'Retry checkout'}).click();
-      await page.getByText('Payment · Online · pending',{exact:true}).waitFor();
+      await page.getByText('Online · pending',{exact:true}).waitFor();
       assert(page.url().endsWith(created._id));
       assert.equal(await db.collection('orders').countDocuments({}),1);
       assert.equal((await post('orders/'+created._id+'/cancel',{},csrf)).status(),200);
@@ -210,11 +210,11 @@ test('online checkout recovery on desktop and mobile',async t=>{
       assert.equal(response.status(),201,await response.text());
       await page.waitForURL('**/order-confirmation/**');
       await page.getByText('Your order is saved. This tab could not clear the old checkout draft.',{exact:false}).waitFor();
-      await page.getByText('Payment · Online · pending',{exact:true}).waitFor();
+      await page.getByText('Online · pending',{exact:true}).waitFor();
       await page.reload();
-      await page.getByText('Payment · Online · pending',{exact:true}).waitFor();
+      await page.getByText('Online · pending',{exact:true}).waitFor();
       await page.getByRole('button',{name:'Cancel order'}).click();
-      await page.getByText('Order status · cancelled').waitFor();
+      await page.getByText('Payment cancelled',{exact:true}).waitFor();
       const product=await db.collection('products').findOne({_id:'board'});
       assert.equal(product.stock,4);
       assert.equal(product.reserved,0);

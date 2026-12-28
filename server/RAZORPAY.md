@@ -9,7 +9,7 @@
 5. Select automatic payment capture in the Test Mode capture settings. An authorization alone leaves the shop order pending. [Capture settings](https://razorpay.com/blog/capture-settings-manage-failed-transactions)
 6. Open **Account & Settings → Website and app settings → Webhooks → Add New Webhook**. Enter your public HTTPS staging origin followed by `/api/webhooks/razorpay`, the configured webhook secret and an alert email. Select **payment.authorized**, **payment.captured**, **payment.failed**, **refund.created**, **refund.processed** and **refund.failed**. Click **Create Webhook**. The proxy must preserve the uncompressed JSON body, signature and event ID. [Dashboard instructions](https://razorpay.com/docs/webhooks/setup-edit-payments/)
 
-Omitting the whole group preserves reservation-only checkout. Partial, live, or shared-secret configurations fail validation.
+Omitting the whole group preserves reservation-only checkout in development. With `NODE_ENV=production`, checkout is refused until the group is configured. Partial, live, or shared-secret configurations fail validation.
 
 ## Checkout and recovery
 
@@ -21,7 +21,17 @@ A signed captured webhook can complete payment when the callback disappears. Rec
 
 ## Cancellation and full refunds
 
+An unpaid order cannot be cancelled once checkout details have been sent to the browser; it is released when the 15-minute hold expires. If money is captured for an order that has already closed (expired, or cancelled before the payment window opened), the capture is marked for reconciliation and a full refund is queued in the same transaction. A capture whose amount or records do not match is not refunded automatically and stays under Payment exceptions.
+
 Eligible pre-shipment cancellations restore units and queue the full refund in one transaction. Accepted sellable whole-order returns also queue the full amount. The recovery worker sends an invariant request body with the shop UUID as the refund idempotency key. SDK 2.9.8 filters custom headers, so this request uses Razorpay's official REST endpoint. A creation acknowledgement leaves the refund pending. A later signed event or separate provider fetch establishes processed or failed status. Processed describes Razorpay's state. Partial refunds, automated handling of late captures, and replacement requests for terminal failed refunds are outside this workflow. [Refund idempotency](https://razorpay.com/docs/api/refunds/normal-refunds-idempotent/)
+
+## Dashboard refunds and refund recovery
+
+**Refunds made in the Razorpay Dashboard** reach the shop through the signed `refund.*` webhook events and a check with Razorpay when staff mark an order dispatched or shipped. There is no periodic poll. A full refund, or any partial refund that staff have not released, blocks received, processing, dispatched and shipped. Dispatch is refused if Razorpay cannot be reached for that check. Staff see these refunds on the payment and under Payment exceptions, and can release a partial refund for fulfilment with a recorded reason. A refund event is retried if the capture it belongs to has not been recorded yet.
+
+If Dashboard activity changes what is still owed while a shop refund has not yet been sent, the worker checks Razorpay and then sends only the new amount under a new idempotency key, or drops the refund when nothing is owed. If the shop refund was already sent and a Dashboard refund then fails, the payment exceptions show `refund_payment_mismatch`: refund the difference in the Dashboard.
+
+**Shop refunds that fail** are retried with a delay that doubles from one minute to six hours, for at most 16 attempts, using the same idempotency key. Rejections that cannot succeed on repetition stop sooner. Attempts, the next attempt time and the last provider error are stored and shown in the refund detail. **Escalation:** a stopped or failed refund appears under Payment exceptions. Check it in the Razorpay Dashboard, fix the cause (for example insufficient balance), then use **Retry** in the refund detail. If Razorpay will not refund it at all, the shop must pay the customer by another route and record that outside the system. No alert or email is sent, so someone must review Payment exceptions daily.
 
 ## Endpoints and records
 
@@ -29,7 +39,7 @@ The admin Payments and Refunds pages use read-only `GET /api/admin/payments`, `G
 
 The exceptions view compares stored records without calling Razorpay or changing state. Missing associations and amount, currency or provider-order conflicts are reported as recorded mismatches. Processing, reconciliation and unfinished refunds require investigation and may be transient. This view is not a complete ledger audit: it cannot establish provider-side state, verify webhook delivery, identify all duplicate references when database uniqueness constraints are absent, or detect every order with no recorded payment. Pending, requested and failed refunds require follow-up. Provider acceptance is not proof of a processed refund.
 
-No standalone admin refund endpoint is provided. Eligible pre-shipment cancellations queue the existing full-refund process through the confirmed order cancellation action, which also handles inventory. The existing sellable-return workflow is separate. Failed or uncertain provider outcomes must be investigated; the admin pages never mark a refund processed or reset a failed refund.
+No endpoint creates an arbitrary refund. `POST /api/admin/refunds/:orderId/retry` retries an eligible queued one and `POST /api/admin/external-refunds/:refundId/allow-fulfilment` records a staff decision. Eligible pre-shipment cancellations queue the existing full-refund process through the confirmed order cancellation action, which also handles inventory. The existing sellable-return workflow is separate. Failed or uncertain provider outcomes must be investigated; the admin pages never mark a refund processed.
 
 - Checkout preview advertises availability. Checkout returns the committed order and available provider parameters. Authenticated POSTs to `/api/orders/:id/payment` take `{ operationId }` with a UUID. Use the original checkout request UUID for the initial tab's retries. The distinct verification POST at `/api/orders/:id/payment/verify` verifies the Checkout response. Customer order detail includes payment and refund status.
 - The public POST receiver at `/api/webhooks/razorpay` precedes JSON parsing. All customer payment writes use session authentication, owner scope, CSRF, origin validation and quotas.

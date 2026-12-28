@@ -28,13 +28,13 @@ The backend requires **Node.js >= 22.18.0** (`server/package.json`) and uses `ar
 # Install build essentials (needed if argon2 compiles from source)
 sudo apt-get update && sudo apt-get install -y curl git build-essential python3
 
-# Install Node.js 22.x (NodeSource example for Debian/Ubuntu)
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+# Install Node.js 24.x (NodeSource example for Debian/Ubuntu); the version Render uses
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt-get install -y nodejs
 
 # Enable corepack / pnpm
 corepack enable
-corepack prepare pnpm@latest --activate
+corepack prepare pnpm@11.25.0 --activate
 
 node -v   # >= v22.18.0
 pnpm -v
@@ -108,7 +108,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 > **Important:**
 > - Do **not** set `DEBUG`, `NODE_DEBUG`, `MONGODB_LOG_COMMAND`, `MONGODB_LOG_ALL`, or `NODE_TLS_REJECT_UNAUTHORIZED=0` in production — `server/src/config/env.ts` rejects startup if any of these are set.
-> - **Razorpay limitation:** `server/src/config/env.ts` currently supports **Razorpay Test Mode only** (`RAZORPAY_MODE=test`, `rzp_test_...`) and rejects live keys (`rzp_live_...`). Omit all four `RAZORPAY_*` variables to run without online payments, or configure Test Mode credentials.
+> - **Razorpay limitation:** `server/src/config/env.ts` currently supports **Razorpay Test Mode only** (`RAZORPAY_MODE=test`, `rzp_test_...`) and rejects live keys (`rzp_live_...`). Without all four `RAZORPAY_*` variables, production checkout is refused.
 
 ---
 
@@ -151,6 +151,14 @@ Create the first administrator using the production-only provisioning command (`
   pnpm --filter @compshop/server provision:admin:prod
 )
 ```
+
+Sign in as the new administrator straight away. In production the admin area stays closed until two-step verification is set up with an authenticator app; save the recovery codes it shows. If both the phone and the codes are lost, an operator with server access runs:
+
+```bash
+ADMIN_EMAIL="admin@shop.example.com" ADMIN_CONFIRM_DATABASE=compshop pnpm --filter @compshop/server reset:admin-mfa
+```
+
+The authenticator secret is encrypted with a key derived from `SESSION_SECRET`. Changing that value means every administrator must be reset and set up again.
 
 `provision:admin:prod` uses the transactional `first-admin` guard in `server/src/auth/provisionAdmin.ts`, hashes the password with Argon2id, refuses `compshop_dev`, and refuses to overwrite or reset an existing administrator.
 
@@ -256,6 +264,32 @@ curl -I https://shop.example.com/
   - Express reads `X-Forwarded-Proto: https` from Caddy and sets `req.secure = true`.
   - `checkOrigin` (`server/src/auth/security.ts`) allows the HTTPS request and verifies `Origin` against `FRONTEND_ORIGINS`.
   - Session cookies use `__Host-compshop.sid` with `secure: true`, `httpOnly: true`, `path: '/'`, and `sameSite: lax` (`server/src/config/session.ts`).
+
+---
+
+## Images, backups and monitoring
+
+- Uploaded product and brand images are stored in MongoDB (`mediaFiles`), so they survive redeploys and are included in database backups. No upload directory or storage credential is needed. Each image is up to 5 MB, so watch the database size against your cluster's limit.
+- A server upgraded from the disk-based version must copy old files once: `pnpm --filter @compshop/server build`, then `MEDIA_DIR=<old uploads folder> pnpm --filter @compshop/server migrate:media`. Files already lost from a temporary disk must be uploaded again.
+- Turn on automated backups in MongoDB Atlas (check that your tier includes them) and rehearse a restore into a separate database before taking real orders.
+- Run one always-on instance or more. Payment recovery and refunds are sent by a timer inside the server, so a plan that sleeps when idle (including Render's free plan in `render.yaml`) delays them until the next request.
+- Point an uptime monitor at `/api/health` and keep server logs. Unexpected errors are logged with a request ID that is also returned in the `X-Request-ID` header. Review Payment exceptions daily.
+
+## Backup and restore
+
+Everything the shop needs to restore is in the one MongoDB database, including uploaded images. Keep `SESSION_SECRET` and the other environment values in a password manager; they are not in the database.
+
+```bash
+mongodump --uri="$MONGODB_URI" --gzip --archive=shop-$(date +%F).archive
+```
+
+Restore into a new, empty database first, check it, then point `MONGODB_URI` at it:
+
+```bash
+mongorestore --uri="<target cluster URI without a database name>" --gzip --archive=shop-YYYY-MM-DD.archive --nsFrom='compshop.*' --nsTo='compshop_restored.*'
+```
+
+Then check that order and product counts match, that a product image loads, and that an administrator can sign in (with the same `SESSION_SECRET`). Archives contain customer data: store them encrypted and delete old ones.
 
 ---
 

@@ -23,7 +23,7 @@ test('persistent cart HTTP contracts', liveOptions, async t => {
         Origin: env.FRONTEND_ORIGINS[0], 'X-Forwarded-Proto': 'https', Cookie: cookie, 'X-CSRF-Token': csrf,
         'Content-Type': 'application/json', ...extra,
       }, body: JSON.stringify(body) });
-      if (response.headers.has('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
+      if (response.headers.has('set-cookie')) cookie = response.headers.getSetCookie().find(c => c.includes('compshop.sid=')).split(';')[0];
       const data = response.status === 204 ? null : await response.json();
       if (data?.csrfToken) csrf = data.csrfToken;
       if (path === '/cart' || path.startsWith('/cart/items')) if (Number.isSafeInteger(data?.revision)) revision = data.revision;

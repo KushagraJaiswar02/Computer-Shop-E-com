@@ -5,13 +5,14 @@ import { useStore } from '../../context/StoreContext';
 import { ProductCard } from '../product/ProductCard';
 import { formatPrice } from '../../lib/utils';
 import { CatalogStatus, useProductPage } from '../../features/catalog/useCatalog';
+import { selectedFirst, useSelectedProducts } from '../../features/catalog/useSelectedProducts';
 
 export const DealsSection: React.FC = () => {
   const { homepageConfig } = useStore();
-  const result = useProductPage(new URLSearchParams({ deal: 'true', sort: 'discount', limit: String(
-    homepageConfig.sections.find(section => section.id === 'deals')?.itemLimit || 4
-  ) }));
-  const displayProducts = result.data?.products ?? [];
+  const limit = homepageConfig.sections.find(section => section.id === 'deals')?.itemLimit || 4;
+  const result = useProductPage(new URLSearchParams({ deal: 'true', sort: 'discount', limit: String(limit) }));
+  const selected = useSelectedProducts(homepageConfig.dealProductIds || []);
+  const displayProducts = selectedFirst(selected, result.data?.products ?? [], limit);
   const featuredDeal = displayProducts[0];
   const remainingDeals = displayProducts.slice(1);
 
@@ -51,7 +52,7 @@ export const DealsSection: React.FC = () => {
           >
             <div className="relative z-10 flex w-[58%] flex-col items-start justify-center p-5 sm:p-6">
               <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-accent/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-accent dark:bg-accent/10 dark:text-accent">
-                <Tag className="h-3 w-3" /> Selected offer · {featuredDeal.discountPercent}% off
+                <Tag className="h-3 w-3" /> {featuredDeal.discountPercent ? `Selected offer · ${featuredDeal.discountPercent}% off` : 'Selected by the shop'}
               </span>
               <span className="text-xs font-semibold uppercase tracking-wide text-muted dark:text-muted">{featuredDeal.brandName}</span>
               <h3 className="mt-1 line-clamp-2 text-lg font-bold leading-tight text-main transition-colors group-hover:text-accent dark:text-main dark:group-hover:text-accent sm:text-xl">{featuredDeal.name}</h3>

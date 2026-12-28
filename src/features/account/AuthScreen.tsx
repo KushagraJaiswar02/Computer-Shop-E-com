@@ -4,9 +4,11 @@ import { Check, Cpu, ShieldCheck, Sparkles } from 'lucide-react';
 import { brandConfig } from '../../config/brand';
 import { accountConfig } from '../../config/account';
 import { useAuth } from './useAuth';
+import { ApiError } from '../../services/api';
 import {
   errorMessage,
   FieldErrors,
+  getPasswordStrength,
   safeReturnTo,
   validateLogin,
   validateRegistration,
@@ -28,35 +30,6 @@ export const AuthProviderButtons: React.FC<{ children?: React.ReactNode }> = ({ 
     </div>
   ) : null;
 
-function getPasswordStrength(password: string): {
-  score: 0 | 1 | 2 | 3 | 4;
-  label: string;
-  barClass: string;
-} {
-  if (!password) return { score: 0, label: '', barClass: 'bg-border' };
-  const min = accountConfig.PASSWORD_MIN_LENGTH;
-  if (password.length < min) {
-    return {
-      score: 1,
-      label: `${password.length}/${min} characters minimum`,
-      barClass: 'bg-danger',
-    };
-  }
-  let variety = 0;
-  if (/[a-z]/.test(password)) variety++;
-  if (/[A-Z]/.test(password)) variety++;
-  if (/\d/.test(password)) variety++;
-  if (/[^a-zA-Z0-9]/.test(password)) variety++;
-
-  if (password.length >= 20 && variety >= 3) {
-    return { score: 4, label: 'Strong password', barClass: 'bg-success' };
-  }
-  if (variety >= 2) {
-    return { score: 3, label: 'Good password', barClass: 'bg-primary' };
-  }
-  return { score: 2, label: 'Fair — mix letters, numbers or symbols', barClass: 'bg-warning' };
-}
-
 export const AuthScreen: React.FC<{
   register?: boolean;
   mobile?: boolean;
@@ -76,6 +49,8 @@ export const AuthScreen: React.FC<{
   });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [error, setError] = useState('');
+  // Shown only when the server asks for an administrator's one-time code.
+  const [needsCode, setNeedsCode] = useState(false), [code, setCode] = useState('');
 
   const set = (key: keyof typeof values, value: string) => {
     setValues((current) => ({ ...current, [key]: value }));
@@ -123,10 +98,13 @@ export const AuthScreen: React.FC<{
           state: { registered: true },
         });
       } else {
-        await auth.login(submitted);
+        await auth.login({ email: submitted.email, password: submitted.password, ...(needsCode && { code: code.trim() }) });
       }
     } catch (failure) {
-      setError(errorMessage(failure));
+      if (failure instanceof ApiError && (failure.data as { mfa?: boolean } | undefined)?.mfa) {
+        setNeedsCode(true);
+        setError(failure.message);
+      } else setError(errorMessage(failure));
     }
   };
 
@@ -239,7 +217,7 @@ export const AuthScreen: React.FC<{
                       />
                     ))}
                   </div>
-                  <p className="text-[11px] font-medium text-muted">{strength.label}</p>
+                  <p className={`text-[11px] font-medium ${strength.textClass}`}>{strength.label}</p>
                 </div>
               )}
               <p className="text-[11px] text-muted">
@@ -260,6 +238,18 @@ export const AuthScreen: React.FC<{
             value={values.confirmPassword}
             onChange={(value) => set('confirmPassword', value)}
             error={errors.confirmPassword}
+          />
+        )}
+
+        {needsCode && !register && (
+          <AccountField
+            label="Verification code"
+            name="code"
+            autoComplete="one-time-code"
+            placeholder="6-digit code or recovery code"
+            required
+            value={code}
+            onChange={(value) => { setCode(value); setError(''); }}
           />
         )}
 
@@ -286,7 +276,7 @@ export const AuthScreen: React.FC<{
       <AuthProviderButtons>{providerButtons}</AuthProviderButtons>
 
       <p className="mt-5 text-xs sm:text-sm text-muted dark:text-muted text-center sm:text-left">
-        {register ? 'Already have an account? ' : 'New to ComputerShop? '}
+        {register ? 'Already have an account? ' : 'New to Shridhi Computech? '}
         <Link to={otherPath} className={linkClass}>
           {register ? 'Sign in' : 'Create account'}
         </Link>
@@ -325,7 +315,7 @@ export const AuthScreen: React.FC<{
                   alt={brandConfig.logoAlt}
                   width={40}
                   height={40}
-                  className="rounded-lg bg-primary p-0.5"
+                  className="rounded-lg bg-white p-1 h-10 w-auto object-contain"
                 />
                 <span>
                   <strong className="block text-lg font-bold tracking-tight text-white">
@@ -341,7 +331,7 @@ export const AuthScreen: React.FC<{
             <div className="relative z-10 space-y-5 mt-12">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/20 border border-primary/40 text-xs font-semibold text-primary">
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{register ? 'Join ComputerShop' : 'Welcome back'}</span>
+                <span>{register ? 'Join Shridhi Computech' : 'Welcome back'}</span>
               </span>
 
               <h2 className="text-2xl lg:text-3xl font-bold tracking-tight text-white leading-tight">

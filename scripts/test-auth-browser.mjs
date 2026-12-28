@@ -33,7 +33,7 @@ test('storefront authentication through Chromium, Vite, Express and MongoDB', as
   const login = async (secret = password) => {
     await page.locator('input[name=email]').fill(email);
     await page.locator('input[name=password]').fill(secret);
-    await page.locator('.auth-panel button[type=submit]').click();
+    await page.locator('.account-ui form button[type=submit]').click();
   };
   const register = async () => {
     await go('/register');
@@ -41,7 +41,7 @@ test('storefront authentication through Chromium, Vite, Express and MongoDB', as
     await page.locator('input[name=email]').fill(email);
     await page.locator('input[name=password]').fill(password);
     await page.locator('input[name=confirmPassword]').fill(password);
-    await page.locator('.auth-panel button[type=submit]').click();
+    await page.locator('.account-ui form button[type=submit]').click();
   };
   const outcome = path => page.waitForResponse(r => r.url() === origin + '/api/auth/' + path);
   const change = async () => {
@@ -122,7 +122,7 @@ test('storefront authentication through Chromium, Vite, Express and MongoDB', as
   });
   await step('customer denied admin UI and backend', async () => {
     await go('/admin');
-    await page.getByText('Error 404',{exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Hardware Component Not Found'}).waitFor();
     assert.equal((await ctx.request.get(origin+'/api/admin/products')).status(),403);
   });
   await step('network failure shows retry without signing out', async () => {
@@ -181,14 +181,14 @@ test('storefront authentication through Chromium, Vite, Express and MongoDB', as
     await page.setViewportSize({width:390,height:844});
     await go('/account');
     await page.getByRole('button',{name:'Logout'}).click();
-    await page.getByPlaceholder('Email address').waitFor();
+    await page.locator('input[name=email]').waitFor();
     await other.waitForURL('**/login?returnTo=*');
     await other.close();
     assert.equal((await ctx.request.get(origin+'/api/auth/me')).status(),401);
     await go('/account/details');
     await page.waitForURL('**/login?returnTo=*');
-    await page.getByPlaceholder('Email address').fill(email);
-    await page.getByPlaceholder('Password',{exact:true}).fill(next);
+    await page.locator('input[name=email]').fill(email);
+    await page.locator('input[name=password]').fill(next);
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
     await heading('Account details');
   });

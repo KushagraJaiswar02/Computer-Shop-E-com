@@ -16,6 +16,9 @@ export async function liveDatabase(t, { existingUsers = false } = {}) {
     FRONTEND_ORIGINS: 'https://store.example.test', NODE_ENV: 'production',
     SESSION_SECRET: randomBytes(32).toString('hex'),
   });
+  // Tests of other admin features sign in with a password only. Deployments cannot set this:
+  // readEnvironment drops unknown names. admin-mfa.test.mjs turns it off and tests the rule.
+  env.adminMfaOptional = true;
   t.after(async () => {
     try {
       const cleanup = new MongoClient(env.MONGODB_URI);
