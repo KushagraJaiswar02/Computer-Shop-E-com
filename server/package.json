@@ -14,6 +14,8 @@
     "seed:owner-demo": "node scripts/seed-development.mjs --owner-demo",
     "provision:admin": "node --env-file-if-exists=.env scripts/provision-admin.mjs",
     "provision:admin:prod": "node --env-file-if-exists=.env scripts/provision-production-admin.mjs",
+    "reset:admin-mfa": "node --env-file-if-exists=.env scripts/reset-admin-mfa.mjs",
+    "migrate:media": "node --env-file-if-exists=.env scripts/migrate-media.mjs",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "test": "pnpm run build && node --test test/*.test.mjs",
     "test:live": "node -e \"if (!process.env.MONGODB_TEST_PORT) throw new Error('MONGODB_TEST_PORT is required')\" && pnpm test"

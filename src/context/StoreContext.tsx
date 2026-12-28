@@ -1,5 +1,9 @@
 import { api } from '../services/api';
 type BannerSettings = Pick<HomepageConfig, 'heroSlides' | 'heroIntervalMs'>;
+type StorefrontSettings = Pick<HomepageConfig, 'sections' | 'announcement' | 'featuredProductIds' | 'dealProductIds'>;
+// Shown until the owner saves their own settings: no sample announcement or product picks.
+const UNSAVED_HOMEPAGE_CONFIG: HomepageConfig = { ...DEFAULT_HOMEPAGE_CONFIG, featuredProductIds: [], dealProductIds: [], bestsellerProductIds: [],
+  announcement: { enabled: false, text: '', highlightText: '', linkText: '', linkUrl: '' } };
 import { useCart } from '../features/cart/useCart';
 import { authorize, audit, currentAdminUser } from '../services/admin/mockAdmin';
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
@@ -10,7 +14,6 @@ import {
 
   HomepageConfig,
   Order,
-  HardwareEnquiry,
   HeroMode,
 } from '../types';
 import {
@@ -23,7 +26,7 @@ import {
 import { brands as fetchBrands } from '../services/catalog';
 import { adminConfig } from '../config/admin';
 import { makeDemoCatalog } from '../demo/catalog';
-import { createDemoEnquiries, createDemoOrders } from '../demo/activity';
+import { createDemoOrders } from '../demo/activity';
 
 import { categories as loadCategories, productsPage, bySlug } from '../services/catalog';
 import { useLocation } from 'react-router-dom';
@@ -93,17 +96,13 @@ interface StoreContextType {
 
   // Homepage Config (Admin editable!)
   homepageConfig: HomepageConfig;
-  updateHomepageConfig: (newConfig: Partial<HomepageConfig>) => void;
+  publishStorefront: (settings: StorefrontSettings) => Promise<void>;
   publishBanners: (settings: BannerSettings) => Promise<void>;
-  resetHomepageConfig: () => void;
 
   // Orders
   orders: Order[];
   createOrder: (order: Omit<Order, 'id' | 'orderNumber' | 'date'>) => Order;
 
-  // Enquiries
-  enquiries: HardwareEnquiry[];
-  submitEnquiry: (enquiry: Omit<HardwareEnquiry, 'id' | 'createdAt' | 'status'>) => void;
 
   // Shortcuts & UI focus
   isShortcutsModalOpen: boolean;
@@ -121,10 +120,8 @@ const LOCAL_STORAGE_KEYS = {
   THEME: 'compshop_theme',
   WISHLIST: 'compshop_wishlist',
   COMPARE: 'compshop_compare',
-  HOMEPAGE: 'compshop_homepage_config_v3',
   PRODUCTS: 'compshop_custom_products',
   ORDERS: 'compshop_orders',
-  ENQUIRIES: 'compshop_enquiries',
 };
 
 const defaultHeroImageMigrations: Record<string, string> = {
@@ -133,41 +130,8 @@ const defaultHeroImageMigrations: Record<string, string> = {
   'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?auto=format&fit=crop&w=1200&q=80': 'https://images.unsplash.com/photo-1691580438246-a6e5cb35ca05?auto=format&fit=crop&w=2000&q=85',
 };
 
-const legacyDefaultHomepageSectionOrder: Record<string, number> = {
-  hero: 0,
-  categories: 1,
-  featured_products: 2,
-  deals: 3,
-  bestsellers: 4,
-  new_arrivals: 5,
-  brands: 6,
-  reviews: 7,
-  trust_support: 8,
-};
 
-const previousDefaultHomepageSectionOrder: Record<string, number> = {
-  hero: 0,
-  deals: 1,
-  brands: 2,
-  categories: 3,
-  featured_products: 4,
-  bestsellers: 5,
-  new_arrivals: 6,
-  reviews: 7,
-  trust_support: 8,
-};
 
-const referenceHomepageSectionOrder: Record<string, number> = {
-  hero: 0,
-  brands: 1,
-  new_arrivals: 2,
-  deals: 3,
-  featured_products: 4,
-  bestsellers: 5,
-  categories: 6,
-  reviews: 7,
-  trust_support: 8,
-};
 
 const heroModeSequence: HeroMode[] = ['hot_deals', 'brands', 'new_arrivals', 'home', 'shop', 'gaming'];
 const legacyDefaultHeroSlides = [
@@ -194,68 +158,6 @@ const legacyDefaultHeroSlides = [
   },
 ];
 
-const normalizeHomepageConfig = (stored: any): HomepageConfig => {
-  const base = DEFAULT_HOMEPAGE_CONFIG;
-  const slides = Array.isArray(stored?.heroSlides) ? stored.heroSlides : base.heroSlides;
-  const sections = Array.isArray(stored?.sections) ? stored.sections : base.sections;
-  const hasLegacyDefaultOrder = sections.length === Object.keys(legacyDefaultHomepageSectionOrder).length &&
-    sections.every((section: any) => legacyDefaultHomepageSectionOrder[section.id] === section.order);
-  const hasPreviousDefaultOrder = sections.length === Object.keys(previousDefaultHomepageSectionOrder).length &&
-    sections.every((section: any) => previousDefaultHomepageSectionOrder[section.id] === section.order);
-  return {
-    ...base,
-    ...stored,
-    announcement: stored?.announcement?.text === 'Free shipping on orders over ₹2,999 | Genuine brand warranty support on all components'
-      ? { ...stored.announcement, text: base.announcement.text, highlightText: 'STORE DEMO' }
-      : stored?.announcement || base.announcement,
-    heroIntervalMs: Number.isFinite(stored?.heroIntervalMs) ? stored.heroIntervalMs : base.heroIntervalMs,
-    sections: sections.map((section: any) => ({
-      ...section,
-      order: hasLegacyDefaultOrder || hasPreviousDefaultOrder
-        ? referenceHomepageSectionOrder[section.id] ?? section.order
-        : section.order,
-    })),
-    heroSlides: slides.map((slide: any, index: number) => {
-      const matchingDefaultImage = Object.keys(defaultHeroImageMigrations).find(imageUrl => slide.imageUrl === imageUrl);
-      const migratedImageUrl = matchingDefaultImage ? defaultHeroImageMigrations[matchingDefaultImage] : slide.imageUrl || '';
-      const legacySlide = legacyDefaultHeroSlides[index];
-      const isUnchangedLegacySlide = legacySlide && slide.title === legacySlide.title &&
-        slide.description === legacySlide.description && slide.ctaLabel === legacySlide.ctaLabel &&
-        slide.ctaUrl === legacySlide.ctaUrl;
-      const heroMode: HeroMode = heroModeSequence.includes(slide.heroMode) ? slide.heroMode : heroModeSequence[index % heroModeSequence.length];
-      const modeTemplate = base.heroSlides.find((item: any) => item.heroMode === heroMode) || base.heroSlides[index % base.heroSlides.length];
-      const imageUrl = isUnchangedLegacySlide && migratedImageUrl.includes(legacySlide.imageFragment)
-        ? modeTemplate.imageUrl
-        : migratedImageUrl;
-      return {
-        ...slide,
-        ...(isUnchangedLegacySlide ? {
-          title: modeTemplate.title,
-          description: modeTemplate.description,
-          eyebrow: modeTemplate.eyebrow,
-          ctaLabel: modeTemplate.ctaLabel,
-          ctaUrl: modeTemplate.ctaUrl,
-        } : {}),
-        heroMode,
-        id: slide.id || `slide-${index + 1}`,
-        title: slide.title || '',
-        description: slide.description ?? slide.subtitle ?? '',
-        eyebrow: slide.eyebrow ?? slide.badge ?? '',
-        imageUrl: slide.useCustomImage ? imageUrl : modeTemplate.imageUrl,
-        mobileImageUrl: slide.mobileImageUrl || '',
-        imageAlt: matchingDefaultImage?.includes('photo-1527443224154-c4a3942d3acf')
-          ? 'Gaming monitor, keyboard and mouse on a gaming desk'
-          : slide.imageAlt || slide.title || '',
-        imagePosition: slide.imagePosition || 'center center',
-        textPosition: slide.textPosition === 'right' ? 'right' : 'left',
-        ctaLabel: slide.ctaLabel ?? slide.ctaText ?? '',
-        ctaUrl: slide.ctaUrl ?? slide.ctaLink ?? '/',
-        isActive: Boolean(slide.isActive),
-        sortOrder: Number.isFinite(slide.sortOrder) ? slide.sortOrder : index,
-      };
-    }).concat(base.heroSlides.filter(item => !slides.some((slide: any) => slide.heroMode === item.heroMode || slide.id === item.id))),
-  };
-};
 
 export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const demoCatalog = React.useMemo(() => {
@@ -410,22 +312,14 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const clearCompare = () => setCompareList([]);
   const isInCompare = (productId: string) => compareList.includes(productId);
 
-  // Homepage Config (Admin configurable, reflected live on storefront)
-  const [homepageConfig, setHomepageConfig] = useState<HomepageConfig>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_KEYS.HOMEPAGE);
-    if (saved) {
-      try {
-        return normalizeHomepageConfig(JSON.parse(saved));
-      } catch (e) {
-        console.error('Failed to parse homepage config', e);
-      }
-    }
-    return DEFAULT_HOMEPAGE_CONFIG;
-  });
-
+  // Homepage settings live on the server so every device shows what the owner saved.
+  const [storefront, setStorefront] = useState<{revision:number; settings:StorefrontSettings | null} | null>(null);
   useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_KEYS.HOMEPAGE, JSON.stringify(homepageConfig));
-  }, [homepageConfig]);
+    const controller = new AbortController();
+    api<NonNullable<typeof storefront>>('/api/storefront','GET',undefined,controller.signal)
+      .then(data => { if (!controller.signal.aborted) setStorefront(data); }).catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   const [published, setPublished] = useState<{revision:number; settings:BannerSettings | null} | null>(null);
   useEffect(() => {
@@ -434,30 +328,18 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       .then(data => { if (!controller.signal.aborted) setPublished(data); }).catch(() => {});
     return () => controller.abort();
   }, []);
-  const storefrontConfig = React.useMemo(() => ({...homepageConfig, ...published?.settings}), [homepageConfig, published]);
+  const storefrontConfig = React.useMemo(() => ({...UNSAVED_HOMEPAGE_CONFIG, ...storefront?.settings, ...published?.settings}), [storefront, published]);
+  const publishStorefront = async ({sections, announcement, featuredProductIds, dealProductIds}: StorefrontSettings) => {
+    if (!storefront) throw new Error('Homepage settings could not be loaded. Reload and try again.');
+    const settings = {sections, announcement, featuredProductIds, dealProductIds};
+    const {revision} = await api<{revision:number}>('/api/admin/storefront','PATCH',{revision:storefront.revision, settings});
+    setStorefront({revision, settings});
+  };
   const publishBanners = async (settings: BannerSettings) => {
     if (!published) throw new Error('Banner settings could not be loaded. Reload and try again.');
     const {revision} = await api<{revision:number}>('/api/admin/banners','PATCH',{revision:published.revision, settings});
     setPublished({revision, settings});
   };
-  const updateHomepageConfig = (newConfig: Partial<HomepageConfig>) => {
-    const mockUser = currentAdminUser();
-    if (mockUser) {
-      const user = authorize('banners.write');
-      audit(user, 'homepage', 'config', 'update', homepageConfig, { ...homepageConfig, ...newConfig });
-    }
-    setHomepageConfig(prev => ({ ...prev, ...newConfig }));
-  };
-
-  const resetHomepageConfig = () => {
-    const mockUser = currentAdminUser();
-    if (mockUser) {
-      const user = authorize('banners.write');
-      audit(user, 'homepage', 'config', 'reset', homepageConfig, DEFAULT_HOMEPAGE_CONFIG);
-    }
-    setHomepageConfig(DEFAULT_HOMEPAGE_CONFIG);
-  };
-
   // Orders
   const [orders, setOrders] = useState<Order[]>(() => {
     const saved = localStorage.getItem(LOCAL_STORAGE_KEYS.ORDERS);
@@ -486,58 +368,6 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return newOrder;
   };
 
-  // Enquiries
-  const [enquiries, setEnquiries] = useState<HardwareEnquiry[]>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_KEYS.ENQUIRIES);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error('Failed to parse enquiries', e);
-      }
-    }
-    if (adminConfig.DEMO_MODE) return createDemoEnquiries();
-    return [
-      {
-        id: 'enq-001',
-        createdAt: '2024-10-22T10:14:00Z',
-        customerName: 'Karan Sharma',
-        email: 'karan.sharma@example.com',
-        phone: '+91 98765 12345',
-        companyName: 'Apex Creative Studio',
-        enquiryType: 'custom_pc_build',
-        targetBudget: '₹1,50,000 - ₹2,00,000',
-        message: 'Looking for a custom workstation build for 4K video editing in DaVinci Resolve and Blender 3D rendering.',
-        status: 'In Review',
-      },
-      {
-        id: 'enq-002',
-        createdAt: '2024-10-23T15:40:00Z',
-        customerName: 'Priya Nair',
-        email: 'priya.nair@example.com',
-        phone: '+91 98450 67890',
-        companyName: 'TechVibe Solutions',
-        enquiryType: 'bulk_procurement',
-        targetBudget: '₹5,00,000+',
-        message: 'Requesting quote for 5 units of high-performance laptops for engineering development team.',
-        status: 'New',
-      },
-    ];
-  });
-
-  useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_KEYS.ENQUIRIES, JSON.stringify(enquiries));
-  }, [enquiries]);
-
-  const submitEnquiry = (enquiryData: Omit<HardwareEnquiry, 'id' | 'createdAt' | 'status'>) => {
-    const newEnquiry: HardwareEnquiry = {
-      ...enquiryData,
-      id: `enq-${Math.floor(1000 + Math.random() * 9000)}`,
-      createdAt: new Date().toISOString(),
-      status: 'New',
-    };
-    setEnquiries(prev => [newEnquiry, ...prev]);
-  };
 
   // Keyboard navigation & search focus
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
@@ -579,12 +409,9 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         isInCompare,
         homepageConfig: storefrontConfig,
         publishBanners,
-        updateHomepageConfig,
-        resetHomepageConfig,
+        publishStorefront,
         orders,
         createOrder,
-        enquiries,
-        submitEnquiry,
         isShortcutsModalOpen,
         setIsShortcutsModalOpen,
         focusedProductId,

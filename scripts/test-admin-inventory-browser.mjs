@@ -22,7 +22,7 @@ test('inventory adjustments and order movements appear in admin and storefront',
   assert.equal(login.status(),200);
   await go('/admin/inventory');
   await page.getByLabel('Search inventory').fill('INVENTORY-BROWSER');
-  await page.getByRole('link',{name:'View inventory'}).click();
+  await page.getByRole('link',{name:/Manage stock/}).click();
   await page.locator('label').filter({hasText:'Adjustment type'}).locator('select').selectOption('add');
   await page.getByLabel('Quantity').fill('3');
   await page.locator('label').filter({hasText:'Reason'}).locator('select').selectOption('delivery');
@@ -38,7 +38,7 @@ test('inventory adjustments and order movements appear in admin and storefront',
   // Synthetic verified-payment boundary, isolated test only; no Razorpay transaction is created.
   await orders.acceptVerifiedPayment({orderId:order.id,reference:'synthetic-payment',currency:'INR',amountMinor:order.totalMinor});
   await go('/admin/inventory/inventory-browser');
-  await page.getByText('2 available · 0 reserved · 2 physical').waitFor();
+  for (const card of ['Available2','Reserved0','Physical2']) await page.locator('.au-preview').filter({hasText:new RegExp('^'+card+'$')}).waitFor();
   await page.getByText('order.reserve',{exact:true}).waitFor();
   await page.getByText('order.consume',{exact:true}).waitFor();
   const history=await connection.db.collection('catalogAudit').find({target:'inventory-browser',orderId:order.id}).toArray();

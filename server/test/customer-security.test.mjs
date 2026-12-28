@@ -35,7 +35,7 @@ test('customer suspension and session races',liveOptions,async t=>{
   function client(){let cookie='',csrf='';return {get cookie(){return cookie},set cookie(v){cookie=v},async request(path,method='GET',body,extra={}){
     const response=await fetch(base+path,{method,headers:{Origin:config.FRONTEND_ORIGINS[0],Cookie:cookie,'X-CSRF-Token':csrf,
       ...(body===undefined?{}:{'Content-Type':'application/json'}),...extra},body:body===undefined?undefined:JSON.stringify(body)});
-    if(response.headers.has('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];
+    if(response.headers.has('set-cookie'))cookie=response.headers.getSetCookie().find(c => c.includes('compshop.sid=')).split(';')[0];
     const data=response.status===204?null:await response.json();if(data?.csrfToken)csrf=data.csrfToken;return {status:response.status,data};
   }};}
   async function login(client,email){await client.request('/auth/csrf','POST',{}, {'X-CSRF-Bootstrap':'1'});return client.request('/auth/login','POST',{email,password});}
@@ -110,11 +110,11 @@ test('customer suspension and session races',liveOptions,async t=>{
   const prodBase=`http://127.0.0.1:${prodServer.address().port}/api`;
   const headers={Origin:env.FRONTEND_ORIGINS[0],'X-Forwarded-Proto':'https','Content-Type':'application/json'};
   const bootstrap=await fetch(prodBase+'/auth/csrf',{method:'POST',headers:{...headers,'X-CSRF-Bootstrap':'1'},body:'{}'});
-  const bootstrapCookie=bootstrap.headers.get('set-cookie').split(';')[0],bootstrapToken=(await bootstrap.json()).csrfToken;
+  const bootstrapCookie=bootstrap.headers.getSetCookie().find(c => c.includes('compshop.sid=')).split(';')[0],bootstrapToken=(await bootstrap.json()).csrfToken;
   const signed=await fetch(prodBase+'/auth/login',{method:'POST',headers:{...headers,Cookie:bootstrapCookie,'X-CSRF-Token':bootstrapToken},
     body:JSON.stringify({email:'admin@example.test',password})});
   assert.equal(signed.status,200);
-  const signedCookie=signed.headers.get('set-cookie').split(';')[0],signedToken=(await signed.json()).csrfToken;
+  const signedCookie=signed.headers.getSetCookie().find(c => c.includes('compshop.sid=')).split(';')[0],signedToken=(await signed.json()).csrfToken;
   const forbidden=await fetch(prodBase+suspend,{method:'POST',headers:{...headers,Cookie:signedCookie,'X-CSRF-Token':signedToken},body:JSON.stringify({reason:'test'})});
   assert.equal(forbidden.status,404);
 });

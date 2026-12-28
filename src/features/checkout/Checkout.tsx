@@ -392,12 +392,18 @@ function CheckoutForm({ owner }: { owner: string }) {
                           <input
                             className="block w-full h-11 rounded-xl border border-border dark:border-border bg-surface-soft/60 dark:bg-surface-elevated px-3.5 text-sm font-normal text-main dark:text-main focus:outline-none focus:border-primary focus:bg-surface transition-colors"
                             required
+                            // The notes under the PIN code are its description, not part of its name.
+                            aria-label={key === 'postalCode' ? fields[key] : undefined}
+                            aria-describedby={key === 'postalCode' ? 'pincode-privacy' : undefined}
                             inputMode={key === 'postalCode' ? 'numeric' : key === 'phone' ? 'tel' : undefined}
                             placeholder={key === 'postalCode' ? 'e.g. 560001' : undefined}
                             value={address[key]}
                             maxLength={lengths[key]}
                             onChange={(e) => setAddress({ ...address, [key]: e.target.value })}
                           />
+                          {key === 'postalCode' && (
+                            <span id="pincode-privacy" className="mt-1 block text-[11px] font-normal text-muted">Your PIN code is sent to postalpincode.in to fill in city and state.</span>
+                          )}
                           {key === 'postalCode' && pincodeLookup.note && (
                             <span
                               role={pincodeLookup.status === 'error' ? 'alert' : 'status'}

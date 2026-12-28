@@ -14,7 +14,7 @@ test('public catalogue through Chromium, Vite, Express and MongoDB', async t => 
   const identity = rows => rows.map(c => [c.id, c.slug, c.subcategories.map(sub => [sub.id, sub.slug])]);
   assert.deepEqual(identity(categories), identity(expected));
   assert.equal(categories.length, 8);
-  assert.equal(categories.flatMap(c => c.subcategories).length, 22);
+  assert.equal(categories.flatMap(c => c.subcategories).length, 23);
   await go('/shop');
   await page.getByText('No hardware products found').waitFor();
 
@@ -65,7 +65,7 @@ test('public catalogue through Chromium, Vite, Express and MongoDB', async t => 
   await page.getByRole('heading',{name:'Hardware 0',exact:true}).waitFor();
   await page.setViewportSize({width:390,height:844});
   await go('/categories');
-  await page.getByRole('link',{name:/Laptops & Portables/}).click();
+  await page.getByRole('link',{name:/Laptops/}).click();
   await page.getByRole('link',{name:/Gaming Laptops/}).click();
   await page.locator('.m-card-name').first().waitFor();
   assert.deepEqual(await page.locator('.m-card-name').allTextContents(), ['Hardware 0']);

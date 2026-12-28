@@ -116,13 +116,13 @@ test('unified navbar navigation, account menu, search and responsive layout', as
   await page.locator('input[name=email]').fill(registerEmail);
   await page.locator('input[name=password]').fill(registerPassword);
   await page.locator('input[name=confirmPassword]').fill(registerPassword);
-  await page.locator('.auth-panel button[type=submit]').click();
+  await page.locator('.account-ui form button[type=submit]').click();
   await page.getByText('Account created. Sign in to continue.').waitFor();
 
   await go('/login');
   await page.locator('input[name=email]').fill(registerEmail);
   await page.locator('input[name=password]').fill(registerPassword);
-  await page.locator('.auth-panel button[type=submit]').click();
+  await page.locator('.account-ui form button[type=submit]').click();
   await page.waitForURL('**/account**');
   const signedInTrigger = page.getByRole('button', { name: 'Account menu' });
   await signedInTrigger.click();
@@ -153,9 +153,10 @@ test('unified navbar navigation, account menu, search and responsive layout', as
 
   }
   await go('/');
-  await page.keyboard.press('/');
   const search = page.getByRole('combobox', { name: 'Search products' });
+  // The shortcut listener exists only once the app has mounted.
   await search.waitFor();
+  await page.keyboard.press('/');
   assert.equal(await search.evaluate(element => document.activeElement === element), true, 'slash shortcut focuses search');
   await search.fill('Matrix');
   await page.getByRole('option', { name: /Matrix GPU for navbar search/ }).waitFor();

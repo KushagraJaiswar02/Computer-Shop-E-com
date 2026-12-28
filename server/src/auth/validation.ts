@@ -7,7 +7,12 @@ const currentPassword = z.string().min(1).max(128);
 
 export const registration = z.strictObject({ name: z.string().trim().min(2).max(80), email: accountEmail, password });
 export const profileUpdate = z.strictObject({ name: z.string().trim().min(2).max(80) });
-export const login = z.strictObject({ email: accountEmail, password: currentPassword });
+const challenge = z.strictObject({ token: z.string().max(300), solution: z.string().regex(/^\d{1,12}$/) });
+export const login = z.strictObject({ email: accountEmail, password: currentPassword, challenge: challenge.optional(),
+  // Administrator one-time code, or a recovery code.
+  code: z.string().regex(/^(\d{6}|[0-9a-f]{10})$/).optional() });
 export const passwordChange = z.strictObject({ currentPassword, newPassword: password })
   .refine(input => input.currentPassword !== input.newPassword);
 export const emptyBody = z.strictObject({}).default({});
+export const mfaSetup = z.strictObject({ password: z.string().min(1).max(128) });
+export const mfaEnable = z.strictObject({ code: z.string().regex(/^\d{6}$/) });

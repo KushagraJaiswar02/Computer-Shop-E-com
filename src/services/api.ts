@@ -1,7 +1,7 @@
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly data?: unknown) { super(message); }
 }
 
 export class NetworkError extends Error {
@@ -30,7 +30,7 @@ async function send<T>(path: `/api/${string}`, method: Method, body?: unknown, h
   if (text && response.headers.get('Content-Type')?.includes('application/json')) {
     try { data = JSON.parse(text); } catch { throw new ApiError(response.status, 'Invalid response from the shop.'); }
   }
-  if (!response.ok) throw new ApiError(response.status, typeof data?.error === 'string' ? data.error : 'The shop could not complete this request.');
+  if (!response.ok) throw new ApiError(response.status, typeof data?.error === 'string' ? data.error : 'The shop could not complete this request.', data);
   if (text && data === undefined) throw new ApiError(response.status, 'Invalid response from the shop.');
   return data as T;
 }

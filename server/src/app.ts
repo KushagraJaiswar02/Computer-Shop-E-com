@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mountBanners } from './banners.js';
 import { Payments } from './payments/service.js';
 import { adminOverview } from './admin/overview.js';
@@ -7,6 +8,8 @@ import { AdminCustomers } from './auth/adminCustomers.js';
 import { AdminPaymentReads } from './payments/admin.js';
 import { adminPayments } from './payments/adminRoutes.js';
 import { preparePayments } from './payments/records.js';
+import { mountStorefront } from './storefront.js';
+import { adminEnquiries, prepareEnquiries, publicEnquiries } from './enquiries.js';
 import { createRazorpayService } from './payments/razorpay.js';
 import { createRateLimiter, networkKey } from './auth/rateLimit.js';
 import { cartRouter } from './cart/routes.js';
@@ -26,26 +29,37 @@ import express, { type ErrorRequestHandler } from 'express';
 import { fileURLToPath } from 'node:url';
 import { extname } from 'node:path';
 import { authRouter } from './auth/routes.js';
+import { adminMfaRequired, createMfa } from './auth/mfa.js';
 import { ApiError, canAccessAdmin } from './auth/service.js';
 import helmet from 'helmet';
 import { z } from 'zod';
 import type { Environment } from './config/env.js';
 import type { Connection } from 'mongoose';
 
+/** Enough to find the fault. Messages are left out because they can carry request or database values. */
+function describeError(error: unknown) {
+  if (!(error instanceof Error)) return { name: typeof error };
+  const code = 'code' in error && (typeof error.code === 'number' || typeof error.code === 'string') ? error.code : undefined;
+  return { name: error.name, code, at: error.stack?.split('\n').filter(line => /^\s+at /.test(line)).slice(0, 8).map(line => line.trim()) };
+}
+
 const healthQuery = z.strictObject({});
 
 export async function createApp(env: Environment, connection: Connection, connect?:Parameters<typeof createRazorpayService>[2]) {
   const app = express();
   if (env.TRUST_PROXY || env.RENDER) app.set('trust proxy', env.TRUST_PROXY ?? 1);
+  // The checkout form looks up city and state from a PIN code.
+  const pincodeLookup = 'https://api.postalpincode.in';
   app.use(helmet(env.RENDER ? {
     // Checkout can open a cross-origin bank window from any SPA entry page.
     ...(env.RAZORPAY_MODE ? { crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' } } : {}),
     contentSecurityPolicy: { directives: {
       imgSrc: ["'self'", 'data:', 'https:'],
+      connectSrc: ["'self'", pincodeLookup],
       ...(env.RAZORPAY_MODE ? {
         scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
         frameSrc: ['https://api.razorpay.com'],
-        connectSrc: ["'self'", 'https://api.razorpay.com'],
+        connectSrc: ["'self'", pincodeLookup, 'https://api.razorpay.com'],
       } : {}),
     } },
   } : undefined));
@@ -86,36 +100,50 @@ export async function createApp(env: Environment, connection: Connection, connec
   await prepareCatalog(connection.db!);
   await prepareCarts(connection.db!);
   await prepareOrders(connection.db!);
+  await prepareEnquiries(connection.db!);
   await connection.db!.collection('users').createIndex({role:1,createdAt:-1,_id:-1});
   await connection.db!.collection('users').createIndex({role:1,name:1,_id:1});
   await connection.db!.collection('customerSecurityAudit').createIndex({targetId:1,at:-1,_id:-1});
   const catalog = new Catalog(connection);
   const options = sessionOptions(env, await createSessionStore(connection));
   const loadSession = session(options);
-  app.use(['/api/auth','/api/admin','/api/cart','/api/checkout','/api/orders'], checkOrigin(env.FRONTEND_ORIGINS, env.NODE_ENV === 'production'),
+  app.use(['/api/auth','/api/admin','/api/cart','/api/checkout','/api/orders','/api/enquiries'], checkOrigin(env.FRONTEND_ORIGINS, env.NODE_ENV === 'production'),
     (req, res, next) => loadSession(req, res, error => error ? next(new Error('Session storage unavailable')) : next()));
   app.use('/api/auth', await authRouter(env, connection, options));
+  const mfa = createMfa(connection.db!, env.SESSION_SECRET);
   const authenticate = requireAuth(env.SESSION_SECRET, options.name, options.cookie);
   app.use('/api/admin', authenticate, async (req, res, next) => {
     const user = req.user;
     if (!user || !canAccessAdmin(user)) throw new ApiError(403, 'Administrator required');
+    if (adminMfaRequired(env) && !await mfa.enabled(user.id)) {
+      throw new ApiError(403, 'Set up two-step verification to use the admin area.');
+    }
     if (!['GET', 'HEAD'].includes(req.method)) {
       await limit(res, 'admin-write', user.id, 120, 300);
     }
     next();
   });
   mountBanners(app, connection);
-  app.use('/api/checkout', checkoutRouter(orders, authenticate,paymentLimit,payments));
+  mountStorefront(app, connection.db!, authenticate);
+  app.use('/api/enquiries', publicEnquiries(connection.db!, env.SESSION_SECRET, limit, authenticate));
+  app.use('/api/admin', adminEnquiries(connection.db!, authenticate));
+  const checkoutLimit:express.RequestHandler = async(req,res,next) => {
+    // An order that cannot be paid would only hold stock. Demo and development runs still allow it.
+    if (!payments && env.NODE_ENV === 'production') throw new ApiError(503,'Online checkout is not available yet. Please contact the shop.');
+    await limit(res,'checkout-user',req.user!.id,20,900);
+    next();
+  };
+  app.use('/api/checkout', checkoutRouter(orders, authenticate,checkoutLimit,payments));
   app.use('/api/orders', orderRouter(orders, authenticate,false,paymentLimit,connection.db!,payments));
   app.use('/api/admin/orders', orderRouter(orders, authenticate,true,paymentLimit,connection.db!,payments));
   app.use('/api/admin/customer-security', customerSecurityRouter(connection,authenticate,env.NODE_ENV !== 'production'));
   app.use('/api/admin/customers', adminCustomerRoutes(new AdminCustomers(connection.db!),authenticate,env.NODE_ENV !== 'production'));
-  app.use('/api/admin', adminPayments(new AdminPaymentReads(connection.db!), authenticate));
+  app.use('/api/admin', adminPayments(new AdminPaymentReads(connection.db!), authenticate, payments));
   app.use('/api/admin', adminOverview(connection.db!));
   app.use('/api/cart', cartRouter(new Carts(connection.db!), requireAuth(env.SESSION_SECRET, options.name, options.cookie)));
   app.use('/api/admin', adminMedia(connection, authenticate));
   app.use('/api/admin', adminCatalog(catalog, authenticate));
-  app.use('/api', publicMedia());
+  app.use('/api', publicMedia(connection.db!));
   app.use('/api', publicCatalog(catalog));
   if (env.RENDER) {
     const frontend = fileURLToPath(new URL('../../dist/', import.meta.url));
@@ -132,7 +160,7 @@ export async function createApp(env: Environment, connection: Connection, connec
   }
   app.use((_req, res) => { res.status(404).json({ error: 'Not found' }); });
 
-  const handleError: ErrorRequestHandler = (err: unknown, _req, res, next) => {
+  const handleError: ErrorRequestHandler = (err: unknown, req, res, next) => {
     if (res.headersSent) return next(new Error('Request aborted'));
     res.set('Cache-Control', 'no-store');
     if (err instanceof ApiError) { res.status(err.status).json({ error: err.message }); return; }
@@ -142,8 +170,10 @@ export async function createApp(env: Environment, connection: Connection, connec
       res.status(status).json({ error: status === 413 ? 'Request body too large' : 'Invalid request' });
       return;
     }
-    console.error('Unhandled server request error');
-    res.status(500).json({ error: 'Internal server error' });
+    const requestId = randomUUID();
+    console.error('Unhandled server request error', JSON.stringify({ requestId, method: req.method,
+      path: req.route?.path, ...describeError(err) }));
+    res.status(500).set('X-Request-ID', requestId).json({ error: 'Internal server error' });
   };
   app.use(handleError);
   return app;

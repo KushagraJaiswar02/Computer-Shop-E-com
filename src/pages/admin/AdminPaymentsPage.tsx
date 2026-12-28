@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { api } from '../../services/api';
 import { AlertTriangle, CreditCard, RotateCcw, Search } from 'lucide-react';
 import { amount, useLoad } from '../../features/checkout/Orders';
 import { providerPaymentLabel, refundLabel } from '../../features/checkout/paymentLabels';
@@ -27,7 +28,13 @@ type Refund = {
   lastFailureAt?: string;
   reason?: string;
   order?: OrderInfo;
+  sendAttempts?: number;
+  nextAttempt?: string;
+  lastError?: { kind: string; message: string };
+  needsAttentionAt?: string;
+  stoppedAt?: string;
 };
+type ExternalRefund = { _id: string; amount: number; status: string; createdAt: string; releasedAt?: string; releaseReason?: string };
 type Attempt = {
   id?: string;
   _id?: string;
@@ -63,6 +70,7 @@ type Detail = {
   };
   attempts: Attempt[];
   refund?: Refund;
+  externalRefunds?: ExternalRefund[];
   order?: OrderInfo | null;
   events: {
     _id: string;
@@ -91,6 +99,9 @@ type Exception = {
   orderStatus?: string;
   orderPaymentStatus?: string;
   refundStatus?: string;
+  refundId?: string;
+  amountMinor?: number;
+  lastError?: string;
 };
 
 const fmt = (value?: string) => (value ? new Date(value).toLocaleString() : 'Not recorded');
@@ -115,6 +126,8 @@ const issueText: Record<string, string> = {
   refund_missing_payment: 'Refund has no matching payment record',
   refund_payment_mismatch: 'Refund and payment records differ',
   refund_needs_followup: 'Refund needs follow-up',
+  external_refund_needs_review: 'Refunded in Razorpay. Fulfilment is blocked until this is resolved.',
+  webhook_event_not_applied: 'A Razorpay notification could not be matched to a shop record.',
   provider_check_error: 'The provider lookup failed. The payment outcome is unconfirmed.',
   provider_check_mismatch: 'Provider records did not match the shop payment details.',
   provider_check_unresolved: 'The provider lookup did not establish a final payment outcome.',
@@ -221,6 +234,16 @@ function PaymentDetail({ id, close }: { id: string; close: () => void }) {
               <p className="au-muted">No refund record.</p>
             )}
           </Panel>
+          {!!data.externalRefunds?.length && (
+            <Panel title="Refunds made in Razorpay">
+              {data.externalRefunds.map(row => (
+                <p key={row._id}>
+                  {amount(row.amount)} · {refundLabel(row.status)} · {row._id} · {fmt(row.createdAt)}
+                  {row.releasedAt && ` · Released for dispatch: ${row.releaseReason}`}
+                </p>
+              ))}
+            </Panel>
+          )}
           <Panel title="Webhook events">
             {data.events.length ? (
               data.events.map(event => (
@@ -456,6 +479,8 @@ export function AdminPaymentsPage() {
 export function AdminRefundsPage() {
   const filters = useFilters();
   const [selected, setSelected] = useState<Refund | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState('');
   const { data, error, reload } = useLoad<{ refunds: Refund[]; total: number }>(
     `/api/admin/refunds?${filters.params}`
   );
@@ -552,6 +577,40 @@ export function AdminRefundsPage() {
             </p>
             {selected.lastFailureAt && <p>Last provider request or lookup error {fmt(selected.lastFailureAt)}</p>}
             <p className="au-muted">
+              Attempts {selected.sendAttempts ?? 0}
+              {selected.stoppedAt
+                ? ` · Automatic attempts stopped ${fmt(selected.stoppedAt)}`
+                : ['requested', 'pending'].includes(selected.status) && ` · Next check ${fmt(selected.nextAttempt)}`}
+            </p>
+            {selected.lastError && <p role="status">{selected.lastError.message}</p>}
+            {(selected.status === 'failed' || selected.stoppedAt || selected.needsAttentionAt) && (
+              <>
+                <p className="au-muted">
+                  Fix the cause first (for example the Razorpay balance or keys), then retry. If it still cannot be sent,
+                  refund the payment in the Razorpay Dashboard; this page updates from Razorpay's notification.
+                </p>
+                <AdminButton
+                  disabled={retrying}
+                  onClick={async () => {
+                    setRetrying(true);
+                    setRetryError('');
+                    try {
+                      await api(`/api/admin/refunds/${encodeURIComponent(selected.orderId)}/retry`, 'POST', {});
+                      setSelected(null);
+                      reload();
+                    } catch (e) {
+                      setRetryError(e instanceof Error ? e.message : 'The request failed.');
+                    } finally {
+                      setRetrying(false);
+                    }
+                  }}
+                >
+                  {retrying ? 'Queuing…' : 'Retry refund'}
+                </AdminButton>
+                {retryError && <p role="alert" className="au-error">{retryError}</p>}
+              </>
+            )}
+            <p className="au-muted">
               Queued refunds await processing. Only a processed server record confirms a refund. For failed or
               unconfirmed outcomes, compare the identifiers with Razorpay and follow the existing reconciliation process
               before taking further action.
@@ -560,6 +619,35 @@ export function AdminRefundsPage() {
         </AdminModal>
       )}
     </div>
+  );
+}
+
+function AllowFulfilment({ refundId, amountMinor, done }: { refundId: string; amountMinor: number; done: () => void }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <form
+      className="au-actions"
+      onSubmit={async event => {
+        event.preventDefault();
+        setBusy(true);
+        setError('');
+        try {
+          await api(`/api/admin/external-refunds/${encodeURIComponent(refundId)}/allow-fulfilment`, 'POST', { reason });
+          done();
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'The request failed.');
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <p>{amount(amountMinor)} was refunded in Razorpay. For a full refund, cancel the order. For a partial one you may still dispatch it.</p>
+      <input aria-label="Reason to dispatch anyway" required maxLength={500} value={reason} onChange={e => setReason(e.target.value)} />
+      <AdminButton type="submit" disabled={busy}>Allow dispatch (partial refunds only)</AdminButton>
+      {error && <p role="alert" className="au-error">{error}</p>}
+    </form>
   );
 }
 
@@ -603,6 +691,10 @@ export function AdminPaymentExceptionsPage() {
             </Link>
           }
         >
+          {item.lastError && <p role="status">{item.lastError}</p>}
+          {item.kind === 'external_refund' && item.refundId && (
+            <AllowFulfilment refundId={item.refundId} amountMinor={item.amountMinor ?? 0} done={reload} />
+          )}
           <p className="au-muted" style={{ marginBottom: '10px' }}>
             Provider order {item.providerOrderId ?? 'Not recorded'} · Payment {item.paymentId ?? 'Not recorded'} · Shop
             record {item.status} · {providerPaymentLabel(item.providerStatus)} · Order{' '}

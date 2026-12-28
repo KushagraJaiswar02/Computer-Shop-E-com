@@ -22,6 +22,11 @@ const webhook = z.object({
 
 const refundEntity = z.object({ id:z.string().regex(/^rfnd_[A-Za-z0-9]+$/), payment_id:paymentId,
   amount:z.int().positive(), currency:z.literal('INR'), status:z.enum(['pending','processed','failed']) });
+/** A provider rejection. 400/404/422 will not succeed on repetition without staff action. */
+export class ProviderError extends Error {
+  constructor(readonly status:number, message:string) { super(message); }
+  get permanent() { return [400,404,422].includes(this.status); }
+}
 const refundWebhook = z.object({ event:z.enum(['refund.created','refund.processed','refund.failed']),
   created_at:z.int().nonnegative(), payload:z.object({refund:z.object({entity:refundEntity})}) });
 export type RefundEvent = { eventId:string; refundId:string; providerPaymentId:string; amountMinor:number;
@@ -112,28 +117,39 @@ export function createRazorpayService(env: Environment, db: Db,
       return z.object({id:paymentId,order_id:orderId,amount:z.int().positive(),currency:z.literal('INR'),
         status:z.enum(['captured','refunded','authorized','failed']),error_code:z.string().nullish()}).parse(result);
     },
-    async refund(shopOrderId:string, id:string, amount:number) {
+    // key is the idempotency key and receipt. It changes only when staff retry a refund the provider failed.
+    async refund(key:string, id:string, amount:number) {
       // SDK 2.9.8 filters custom headers. The official REST endpoint supports refund idempotency.
       const response = await fetch('https://api.razorpay.com/v1/payments/' + paymentId.parse(id) + '/refund', {
         method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
         headers:{Authorization:'Basic ' + Buffer.from(keyId + ':' + secret).toString('base64'),
-          'Content-Type':'application/json','X-Refund-Idempotency':shopOrderId},
-        body:JSON.stringify({amount,receipt:shopOrderId,speed:'normal'}),
+          'Content-Type':'application/json','X-Refund-Idempotency':key},
+        body:JSON.stringify({amount,receipt:key,speed:'normal'}),
       });
-      if (!response.ok) throw new Error('Refund request requires reconciliation');
+      if (!response.ok) {
+        const body=await response.json().catch(()=>null) as {error?:{description?:unknown}}|null;
+        const description=typeof body?.error?.description==='string' ? body.error.description.slice(0,200) : 'no description';
+        throw new ProviderError(response.status,'Razorpay rejected the refund ('+response.status+'): '+description);
+      }
       return refundEntity.parse(await response.json());
     },
     async fetchRefund(id:string) {
       return refundEntity.parse(await bounded(client.refunds.fetch(id)));
     },
-    async findRefundForPayment(id:string, receipt:string, amount:number) {
+    async listRefunds(id:string) {
       const payment = paymentId.parse(id);
       const response = await bounded(client.payments.fetchMultipleRefund(payment,{count:100}));
       const schema = refundEntity.extend({receipt:z.string().nullish()});
       const {count,items} = z.object({count:z.int().min(0).max(100),items:z.array(schema).max(100)}).parse(response);
-      if (!count && !items.length) return null;
-      if (count!==1 || items.length!==1 || items[0].receipt!==receipt ||
-          items[0].payment_id!==payment || items[0].amount!==amount)
+      if (count!==items.length || items.some(item=>item.payment_id!==payment))
+        throw new Error('Provider refund history requires review');
+      return items;
+    },
+    // known lists refunds already accounted for (external or superseded), which are not this job's.
+    async findRefundForPayment(id:string, receipt:string, amount:number, known:string[] = []) {
+      const items = (await this.listRefunds(id)).filter(item=>!known.includes(item.id));
+      if (!items.length) return null;
+      if (items.length!==1 || items[0].receipt!==receipt || items[0].amount!==amount)
         throw new Error('Provider refund history requires review');
       return items[0];
     },

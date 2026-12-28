@@ -1,3 +1,4 @@
+import { AdminPaymentReads } from '../dist/payments/admin.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac,randomBytes,randomUUID} from 'node:crypto';
@@ -26,7 +27,7 @@ test('Razorpay lifecycle against a replica set',liveOptions,async t=>{
   },payments:{fetch:async id=>payments.get(id),fetchMultipleRefund:async id=>{
     const items=providerRefunds.get(id) ?? [];
     return {count:items.length,items};
-  }}});
+  }},refunds:{fetch:async id=>[...providerRefunds.values()].flat().find(r=>r.id===id)}});
   const app=await createApp(config,connection,connect);
   const server=app.listen(0,'127.0.0.1');await once(server,'listening');
   t.after(()=>new Promise(resolve=>server.close(resolve)));
@@ -315,5 +316,141 @@ test('Razorpay lifecycle against a replica set',liveOptions,async t=>{
       assert.equal(stored.providerRefundId,row.id);
       assert.equal(provider.mock.callCount(),0);
     } finally { provider.mock.restore(); }
+  });
+
+  // Earlier scenarios leave scheduled work behind; each test below sweeps only its own.
+  const quiet=async()=>{
+    await db.collection('razorpayRefunds').updateMany({},{$set:{nextAttempt:new Date(Date.now()+86400000)}});
+    await db.collection('razorpayOrders').updateMany({},{$unset:{nextPaymentCheck:''}});
+    await db.collection('razorpayEvents').updateMany({},{$set:{status:'done'}});
+    await db.collection('razorpayPayments').updateMany({status:'processing'},{$set:{status:'reconciliation',refundCheckedAt:new Date()}});
+  };
+  const expire=async id=>{await db.collection('orders').updateOne({_id:id},{$set:{'reservation.expiresAt':new Date(0)}});await orders.expire(id);};
+  const jobs=id=>db.collection('razorpayRefunds').find({_id:id}).toArray();
+  const due=id=>db.collection('razorpayRefunds').updateOne({_id:id},{$set:{nextAttempt:new Date(0)}});
+  const actions=async(id,action)=>db.collection('orderHistory').countDocuments({orderId:id,action});
+  /** Stands in for the refund endpoint: idempotent per key, and able to fail or lose the reply. */
+  function refundApi(mode) {
+    const made=new Map(); const state={posts:0,mode,made};
+    state.mock=t.mock.method(globalThis,'fetch',async(url,options)=>{
+      state.posts++;
+      if(state.mode==='down') throw Error('provider unavailable');
+      const key=options.headers['X-Refund-Idempotency'],paymentId=String(url).split('/').at(-2),{amount}=JSON.parse(options.body);
+      if(!made.has(key)) {
+        const refund={id:'rfnd_'+randomBytes(8).toString('hex'),payment_id:paymentId,amount,currency:'INR',status:'pending',receipt:key};
+        made.set(key,refund);providerRefunds.set(paymentId,[refund]);
+      }
+      if(state.mode==='lost') throw Error('lost response');
+      return Response.json(made.get(key));
+    });
+    return state;
+  }
+
+  await t.test('cancelling from another tab is refused once checkout was issued, and payment still confirms',async()=>{
+    await quiet();
+    const b=await buy(),binding=await service.start(b.id,b.owner);
+    await assert.rejects(orders.cancel(b.id,b.owner),{status:409});
+    await assert.rejects(orders.adminCancel(b.id,'admin','Phone request'),{status:409});
+    const p=transaction(binding);await deliver(body(p));
+    const order=await db.collection('orders').findOne({_id:b.id});
+    assert.equal(order.status,'confirmed');assert.equal(order.paymentStatus,'paid');
+    assert.deepEqual(await stock(b.sku),[0,0]);assert.deepEqual(await jobs(b.id),[]);
+  });
+
+  await t.test('concurrent cancellation and confirmation never close a paid order without a refund',async()=>{
+    for (let round=0;round<8;round++) {
+      await quiet();
+      const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding);
+      await Promise.allSettled([orders.cancel(b.id,b.owner),deliver(body(p)),service.verify(b.id,b.owner,callback(p))]);
+      const order=await db.collection('orders').findOne({_id:b.id});
+      if(order.status==='confirmed') assert.deepEqual(await stock(b.sku),[0,0]);
+      else { assert.equal((await jobs(b.id)).length,1);assert.deepEqual(await stock(b.sku),[1,0]); }
+    }
+  });
+
+  await t.test('capture on an order cancelled before issue is refunded',async()=>{
+    await quiet();
+    const b=await buy();
+    let entered,release;
+    const started=new Promise(r=>{entered=r;}),blocked=new Promise(r=>{release=r;});
+    const slow=new Payments(db,orders,{...gateway,createProviderOrder:async(...a)=>{const made=await gateway.createProviderOrder(...a);entered();await blocked;return made;}},config.RAZORPAY_KEY_ID);
+    const pending=assert.rejects(slow.start(b.id,b.owner,randomUUID()));
+    await started;await orders.cancel(b.id,b.owner);release();await pending;
+    const remoteOrder=remote.get(b.id);
+    const p=transaction({order_id:remoteOrder.id,amount:remoteOrder.amount});
+    await deliver(body(p));
+    assert.equal((await db.collection('orders').findOne({_id:b.id})).status,'cancelled');
+    assert.equal((await jobs(b.id))[0].paymentId,p.id);assert.deepEqual(await stock(b.sku),[1,0]);
+  });
+
+  await t.test('duplicate late captures queue exactly one refund, which is sent once and clears the exception',async()=>{
+    await quiet();
+    const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding);
+    await expire(b.id);
+    const raw=body(p),event=randomUUID();
+    await Promise.all([deliver(raw,event),deliver(raw,event),deliver(raw),service.verify(b.id,b.owner,callback(p))]);
+    await deliver(raw);
+    const [job,...more]=await jobs(b.id);
+    assert.equal(more.length,0);assert.equal(job.amount,p.amount);assert.equal(job.status,'requested');
+    assert.equal(await actions(b.id,'refund_requested'),1);
+    assert.equal((await service.summary(b.id,false)).refundStatus,'requested');
+    const api=refundApi('ok');
+    try { await Promise.all([service.sweep(),service.sweep()]); } finally { api.mock.mock.restore(); }
+    assert.equal(api.posts,1);assert.equal(api.made.has(b.id),true);
+    const exceptions=async()=>(await new AdminPaymentReads(db).exceptions(1,100)).exceptions.filter(row=>row.orderId===b.id);
+    assert.ok((await exceptions()).length);
+    const made=api.made.get(b.id);made.status='processed';
+    await due(b.id);await service.sweep(); // The webhook was missed: polling finds the outcome.
+    assert.equal((await jobs(b.id))[0].status,'processed');assert.deepEqual(await exceptions(),[]);
+    // Delayed, duplicate and out-of-order events cannot move it backwards or create another.
+    await deliver(body({...made,status:'pending'},'refund','created'));
+    await deliver(body({...made,status:'failed'},'refund'));
+    await deliver(body(made,'refund'));await deliver(raw);
+    assert.equal((await jobs(b.id))[0].status,'processed');assert.equal((await jobs(b.id)).length,1);
+    assert.equal(await actions(b.id,'refund_processed'),1);
+  });
+
+  await t.test('payment made while the application was unavailable is recovered after expiry and refunded',async()=>{
+    await quiet();
+    const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding);
+    await expire(b.id);
+    await db.collection('razorpayOrders').updateOne({_id:b.id},{$set:{nextPaymentCheck:new Date(0)}});
+    const api=refundApi('down');
+    try {
+      await service.sweep();await service.sweep();
+      assert.equal((await jobs(b.id)).length,1);
+      // Temporary provider failure: the job waits and keeps its place.
+      let [job]=await jobs(b.id);
+      assert.equal(job.status,'requested');assert.ok(job.lastFailureAt);assert.equal(job.stoppedAt,undefined);
+      // The provider accepts the request but the reply is lost.
+      api.mode='lost';await due(b.id);await service.sweep();
+      assert.equal((await jobs(b.id))[0].providerRefundId,undefined);
+      const posts=api.posts;
+      api.mode='ok';await due(b.id);await service.sweep();
+      assert.equal(api.posts,posts,'the existing provider refund is adopted, not requested again');
+      [job]=await jobs(b.id);assert.equal(job.providerRefundId,api.made.get(b.id).id);assert.equal(api.made.size,1);
+    } finally { api.mock.mock.restore(); }
+    assert.equal(p.amount,(await jobs(b.id))[0].amount);assert.deepEqual(await stock(b.sku),[1,0]);
+  });
+
+  await t.test('a capture set aside before automatic returns existed is queued by the next sweep',async()=>{
+    await quiet();
+    const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding);
+    await expire(b.id);await deliver(body(p));
+    await db.collection('razorpayRefunds').deleteOne({_id:b.id});
+    await db.collection('razorpayPayments').updateOne({_id:p.id},{$unset:{refundCheckedAt:''}});
+    const api=refundApi('down');
+    try { await service.sweep(); } finally { api.mock.mock.restore(); }
+    assert.equal((await jobs(b.id)).length,1);
+  });
+
+  await t.test('a mismatched capture on a closed order is left for staff, not refunded blindly',async()=>{
+    await quiet();
+    const b=await buy(),binding=await service.start(b.id,b.owner),p=transaction(binding);
+    await expire(b.id);
+    await db.collection('razorpayOrders').updateOne({_id:b.id},{$set:{amountMinor:1}});
+    await deliver(body({...p,amount:1}));
+    assert.deepEqual(await jobs(b.id),[]);
+    assert.equal((await db.collection('razorpayPayments').findOne({_id:p.id})).status,'reconciliation');
   });
 });

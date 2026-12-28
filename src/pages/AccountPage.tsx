@@ -79,7 +79,7 @@ export const AccountPage: React.FC = () => {
           {accountConfig.SHOW_MOCK_NOTICE && (
             <div className="inline-flex items-center gap-1.5 rounded-full bg-surface-soft dark:bg-surface-elevated border border-border px-3 py-1.5 text-[11px] text-muted">
               <Info className="w-3.5 h-3.5 text-accent dark:text-primary shrink-0" aria-hidden="true" />
-              <span>Saved addresses, wishlists and demo product requests are stored in this browser.</span>
+              <span>Saved addresses and wishlists are stored in this browser.</span>
             </div>
           )}
         </header>

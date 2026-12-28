@@ -14,8 +14,8 @@ test('cart duplicate clicks and uncertain payment verification remain unpaid',as
  await go('/product/part');const add=page.getByRole('button',{name:/Add to Cart/i}).first();await add.waitFor();await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent?.includes('Add to Cart')&&!b.disabled));await add.evaluate(b=>{b.click();b.click();});await page.getByRole('dialog',{name:'Shopping Cart'}).getByText('Part',{exact:true}).waitFor();assert.equal(writes,1);
  const cart=await (await ctx.request.get(origin+'/api/cart')).json();assert.equal(cart.items[0].quantity,1);
  await page.route('https://checkout.razorpay.com/v1/checkout.js',route=>route.fulfill({contentType:'application/javascript',body:`window.Razorpay=class {constructor(options){window.paymentOptions=options}open(){window.popupOpened=true}on(){}close(){}}`}));
- await page.getByRole('button',{name:'View Cart'}).click();await page.getByRole('link',{name:'Review checkout'}).click();
- for(const [label,value] of Object.entries({'Full name':'Test Buyer','Street address':'1 Main Road',City:'Pune',State:'MH','Postal code':'411001','Phone number':'9123456789'}))await page.getByLabel(label,{exact:true}).fill(value);
+ await page.getByRole('button',{name:'View Cart'}).click();await page.getByRole('link',{name:/^(Review|Proceed to) checkout$/i}).click();
+ for(const [label,value] of Object.entries({'Full name':'Test Buyer','Street address':'1 Main Road',City:'Pune',State:'MH','Pincode (Postal code)':'411001','Phone number':'9123456789'}))await page.getByLabel(label,{exact:true}).fill(value);
  await page.getByRole('button',{name:'Pay with Razorpay'}).click();await page.waitForFunction(()=>window.popupOpened===true);
  let verifies=0;await page.route('**/payment/verify',route=>{verifies++;return route.abort('failed')});
  const response={razorpay_order_id:providerOrder,razorpay_payment_id:providerPayment,razorpay_signature:createHmac('sha256',secret).update(providerOrder+'|'+providerPayment).digest('hex')};
@@ -23,7 +23,7 @@ test('cart duplicate clicks and uncertain payment verification remain unpaid',as
  await page.getByText('Payment verification is uncertain.',{exact:false}).waitFor();assert.equal(verifies,1);
  const stored=await connection.db.collection('orders').findOne({});assert.equal(stored.paymentStatus,'pending');assert.equal(stored.status,'awaiting_payment');
  assert.equal(await page.getByRole('button',{name:'Pay with Razorpay'}).isDisabled(),true);
- await page.reload();await page.getByText('Payment · Online · pending').waitFor();
+ await page.reload();await page.getByText('Online · pending').waitFor();
 });
 
 test('tablet checkout rejects stale prices and insufficient inventory',async t=>{
@@ -32,11 +32,11 @@ test('tablet checkout rejects stale prices and insufficient inventory',async t=>
  const login={email:'stale@example.test',password:randomUUID()};assert.equal((await ctx.request.post(origin+'/api/auth/register',{headers,data:{...login,name:'Buyer'}})).status(),201);const auth=await ctx.request.post(origin+'/api/auth/login',{headers,data:login});headers['X-CSRF-Token']=(await auth.json()).csrfToken;
  await connection.db.collection('products').insertOne({_id:'stale-part',sku:'STALE',name:'Stale Part',categoryId:'boards',priceMinor:10000,stock:2,published:true,archived:false,createdAt:new Date(),updatedAt:new Date(),brandId:'maker',brandName:'Maker',images:[],attributes:[],warrantyMonths:0,discountPercent:0,shortDescription:'',description:''});
  assert.equal((await ctx.request.post(origin+'/api/cart/items',{headers,data:{productId:'stale-part',quantity:1,expectedRevision:0}})).status(),200);
- await go('/checkout');await page.getByText('Total ₹100',{exact:true}).waitFor();
- for(const [label,value] of Object.entries({'Full name':'Test Buyer','Street address':'1 Main Road',City:'Pune',State:'MH','Postal code':'411001','Phone number':'bad'}))await page.getByLabel(label,{exact:true}).fill(value);
+ await go('/checkout');await page.locator('aside strong.price').filter({hasText:/^₹100$/}).waitFor();
+ for(const [label,value] of Object.entries({'Full name':'Test Buyer','Street address':'1 Main Road',City:'Pune',State:'MH','Pincode (Postal code)':'411001','Phone number':'bad'}))await page.getByLabel(label,{exact:true}).fill(value);
  await page.getByRole('button',{name:'Continue to payment setup'}).click();await page.getByText('Enter a valid phone number.').waitFor();assert.equal(await connection.db.collection('orders').countDocuments(),0);
  await page.getByLabel('Phone number',{exact:true}).fill('9123456789');await connection.db.collection('products').updateOne({_id:'stale-part'},{$set:{priceMinor:15000}});
- await page.getByRole('button',{name:'Continue to payment setup'}).click();await page.getByText('Cart or price changed. Review the new quote.').waitFor();await page.getByText('Total ₹150',{exact:true}).waitFor();assert.equal(await connection.db.collection('orders').countDocuments(),0);
+ await page.getByRole('button',{name:'Continue to payment setup'}).click();await page.getByText('Cart or price changed. Review the new quote.').waitFor();await page.locator('aside strong.price').filter({hasText:/^₹150$/}).waitFor();assert.equal(await connection.db.collection('orders').countDocuments(),0);
  await connection.db.collection('products').updateOne({_id:'stale-part'},{$set:{stock:0}});await page.getByRole('button',{name:'Refresh review'}).click();await page.getByText('stale-part · Insufficient stock').waitFor();assert.equal(await page.getByRole('button',{name:'Continue to payment setup'}).count(),0);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 });

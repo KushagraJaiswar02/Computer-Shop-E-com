@@ -463,7 +463,7 @@ export const AdminLayout: React.FC = () => {
           </header>
 
           <main className="au-content" tabIndex={-1}>
-            <div key={`${location.pathname}${location.search}`} className="au-page-enter">
+            <div key={location.pathname} className="au-page-enter">
               <RouteContent loading="Loading admin page…">
                 <Outlet />
               </RouteContent>

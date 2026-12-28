@@ -79,6 +79,10 @@ export function sessionOptions(env: Environment, store: session.Store) {
   } satisfies SessionOptions;
 }
 
+export async function revokeUserSessions(connection: Connection, userId: string) {
+  await connection.db!.collection(collectionName).deleteMany({ 'session.identity.userId': userId });
+}
+
 export async function revokeCredentialSessions(connection: Connection, identity: Identity) {
   await connection.db!.collection(collectionName).deleteMany({
     'session.identity.userId': identity.userId, 'session.identity.credentialTag': identity.credentialTag,

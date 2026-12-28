@@ -880,10 +880,10 @@ export const DEFAULT_HOMEPAGE_CONFIG: HomepageConfig = {
     { id: 'brands', title: 'Shop by Brand', subtitle: 'Hardware from catalog-listed manufacturers', enabled: true, order: 1 },
     { id: 'new_arrivals', title: 'New Arrivals', subtitle: 'Recently added hardware models and revisions', enabled: true, order: 2, itemLimit: 4 },
     { id: 'deals', title: 'Hot Deals', subtitle: 'Discounted items with verified catalog pricing', enabled: true, order: 3, itemLimit: 4 },
-    { id: 'featured_products', title: 'Featured Hardware', subtitle: 'Products selected as featured in this demo catalog', enabled: true, order: 4, itemLimit: 8 },
-    { id: 'bestsellers', title: 'Popular Hardware · Demo Picks', subtitle: 'Selected examples; not based on live sales rankings', enabled: true, order: 5, itemLimit: 4 },
+    { id: 'featured_products', title: 'Featured Hardware', subtitle: 'Products selected by the shop', enabled: true, order: 4, itemLimit: 8 },
+    { id: 'bestsellers', title: 'Popular Hardware', subtitle: 'A selection from the catalogue', enabled: true, order: 5, itemLimit: 4 },
     { id: 'categories', title: 'Shop by Category', subtitle: 'Browse hardware by component type', enabled: true, order: 6 },
-    { id: 'reviews', title: 'Sample Customer Feedback', subtitle: 'Demonstration reviews format for storefront evaluation', enabled: true, order: 7 },
+    { id: 'reviews', title: 'Customer reviews', subtitle: 'Not available yet', enabled: false, order: 7 },
     { id: 'trust_support', title: 'Support & Store Services', subtitle: 'Our approach to hardware warranties, packaging, and support', enabled: true, order: 8 },
   ],
   featuredProductIds: [

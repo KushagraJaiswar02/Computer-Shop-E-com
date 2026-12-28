@@ -12,7 +12,7 @@ test('gaming landing integrates the catalogue on desktop and mobile', async t =>
   const db = connection.db;
   const products = db.collection('products');
   await go('/');
-  await page.getByRole('link', { name: 'Gaming section' }).click();
+  await page.getByRole('navigation', { name: 'Hero collections' }).getByRole('link', { name: 'Gaming', exact: true }).click();
   await page.waitForURL('**/gaming');
   await page.getByRole('heading', { name: 'BUILT FOR THE NEXT LEVEL.' }).waitFor();
   await page.getByText('No gaming products are classified yet').waitFor();

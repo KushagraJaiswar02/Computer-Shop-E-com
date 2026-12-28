@@ -25,7 +25,7 @@ test('catalogue and inventory HTTP contracts', liveOptions, async t => {
         Origin: env.FRONTEND_ORIGINS[0], 'X-Forwarded-Proto': 'https', Cookie: cookie, 'X-CSRF-Token': csrf,
         'Content-Type': 'application/json', ...extra,
       }, body: JSON.stringify(body) });
-      if (response.headers.has('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
+      if (response.headers.has('set-cookie')) cookie = response.headers.getSetCookie().find(c => c.includes('compshop.sid=')).split(';')[0];
       const data = response.status === 204 ? null : await response.json();
       if (data?.csrfToken) csrf = data.csrfToken;
       return { status: response.status, data };
@@ -47,7 +47,7 @@ test('catalogue and inventory HTTP contracts', liveOptions, async t => {
   const stock = (delta, adjustmentId = randomUUID()) => ({ delta, adjustmentId, reason:'delivery' });
 
   await t.test('existing taxonomy migrates once with stable parent and child identifiers', async () => {
-    assert.equal(await importStorefrontCategories(connection), 30);
+    assert.equal(await importStorefrontCategories(connection), 31);
     assert.equal(await importStorefrontCategories(connection), 0);
     const { categories } = (await guest('/categories')).data;
     assert.equal(categories.length,8);

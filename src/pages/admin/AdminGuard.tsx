@@ -4,6 +4,7 @@ import { Link, Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../features/account/useAuth';
 import { NotFoundPage } from '../NotFoundPage';
 import './admin.css';
+import { AdminMfaGate } from './AdminMfaGate';
 const TIMEOUT = 15 * 60 * 1000;
 export const AdminGuard: React.FC = () => {
   const location = useLocation();
@@ -27,5 +28,5 @@ export const AdminGuard: React.FC = () => {
   if (sessionError) return <AccountError message={sessionError} retry={refresh} />;
   if (!user) return <Navigate replace to={'/login?returnTo=' + encodeURIComponent(location.pathname + location.search)} />;
   if (!canAccessAdmin) return <NotFoundPage />;
-  return <><Outlet />{warning && <div className="admin-app"><section className="au-session-warning" role="alert"><h2>Your session ends in 1 minute</h2><p>Stay signed in to continue working.</p><button type="button" className="au-button primary" onClick={() => resetRef.current()}>Stay signed in</button></section></div>}</>;
+  return <><AdminMfaGate><Outlet /></AdminMfaGate>{warning && <div className="admin-app"><section className="au-session-warning" role="alert"><h2>Your session ends in 1 minute</h2><p>Stay signed in to continue working.</p><button type="button" className="au-button primary" onClick={() => resetRef.current()}>Stay signed in</button></section></div>}</>;
 };

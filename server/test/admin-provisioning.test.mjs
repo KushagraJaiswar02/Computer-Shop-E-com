@@ -78,7 +78,7 @@ test('first administrator provisioning and admin authorization', liveOptions, as
       const response = await fetch(base + path, { method, headers: { Origin: env.FRONTEND_ORIGINS[0],
         'X-Forwarded-Proto': 'https', Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json', ...extra },
         body: body === undefined ? undefined : JSON.stringify(body) });
-      if (response.headers.has('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
+      if (response.headers.has('set-cookie')) cookie = response.headers.getSetCookie().find(c => c.includes('compshop.sid=')).split(';')[0];
       const data = response.status === 204 ? null : await response.json();
       if (data?.csrfToken) csrf = data.csrfToken;
       return { status: response.status, data };

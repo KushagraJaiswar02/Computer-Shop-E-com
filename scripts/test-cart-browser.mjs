@@ -22,7 +22,7 @@ test('customer cart through desktop, mobile, Vite, Express and MongoDB', async t
   await go('/login?returnTo=%2Fproduct%2Fcart-board');
   await page.locator('[name=email]').fill(email);
   await page.locator('[name=password]').fill(password);
-  await page.locator('.auth-panel button[type=submit]').click();
+  await page.locator('.account-ui form button[type=submit]').click();
   await page.getByRole('button',{name:/Add to Cart/i}).first().click();
   const drawer=page.getByRole('dialog',{name:'Shopping Cart'});
   await drawer.getByText('Cart Board',{exact:true}).waitFor();

@@ -241,11 +241,10 @@ export const EnquiryPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Demo Privacy Notice */}
-          <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-warning/50 bg-warning/10 px-4 py-3 text-xs text-warning-ink dark:border-warning/40 dark:bg-warning/10 dark:text-warning-ink">
+          <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-border px-4 py-3 text-xs text-muted">
             <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <p className="leading-relaxed">
-              Demo only: submitted details stay in this browser&apos;s local storage and are not sent to a retailer. Do not enter sensitive information.
+              The details you submit are sent to the shop so it can reply. Do not include passwords or card details.
             </p>
           </div>
 
@@ -255,10 +254,10 @@ export const EnquiryPage: React.FC = () => {
                 <CheckCircle2 className="w-8 h-8" />
               </div>
               <h2 className="text-2xl font-bold text-main dark:text-main">
-                Demo enquiry saved locally
+                Enquiry sent
               </h2>
               <p className="text-sm text-muted max-w-md mx-auto leading-relaxed">
-                This example enquiry is stored only in this browser. It has not been sent to a retailer or support team.
+                The shop has received your enquiry and can contact you using the details you gave.
               </p>
               <div className="pt-3">
                 <KeycapButton variant="primary" onClick={handleReset}>
@@ -684,7 +683,7 @@ export const EnquiryPage: React.FC = () => {
                         Review Your Consultation Request
                       </h2>
                       <p className="text-xs sm:text-sm text-muted mt-1">
-                        Confirm your details below before saving your local demo request.
+                        Confirm your details below before sending your request.
                       </p>
                     </div>
 
@@ -822,7 +821,7 @@ export const EnquiryPage: React.FC = () => {
                     <KeycapButton key="submit-btn" type="submit" variant="primary" size="lg" disabled={busy} className="font-bold">
                       <span className="inline-flex items-center gap-2">
                         <Send className="w-4 h-4" />
-                        <span>{busy ? 'Saving request…' : 'Submit Request'}</span>
+                        <span>{busy ? 'Sending request…' : 'Submit Request'}</span>
                       </span>
                     </KeycapButton>
                   )}

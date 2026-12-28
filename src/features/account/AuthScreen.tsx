@@ -4,6 +4,7 @@ import { Check, Cpu, ShieldCheck, Sparkles } from 'lucide-react';
 import { brandConfig } from '../../config/brand';
 import { accountConfig } from '../../config/account';
 import { useAuth } from './useAuth';
+import { ApiError } from '../../services/api';
 import {
   errorMessage,
   FieldErrors,
@@ -48,6 +49,8 @@ export const AuthScreen: React.FC<{
   });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [error, setError] = useState('');
+  // Shown only when the server asks for an administrator's one-time code.
+  const [needsCode, setNeedsCode] = useState(false), [code, setCode] = useState('');
 
   const set = (key: keyof typeof values, value: string) => {
     setValues((current) => ({ ...current, [key]: value }));
@@ -95,10 +98,13 @@ export const AuthScreen: React.FC<{
           state: { registered: true },
         });
       } else {
-        await auth.login(submitted);
+        await auth.login({ email: submitted.email, password: submitted.password, ...(needsCode && { code: code.trim() }) });
       }
     } catch (failure) {
-      setError(errorMessage(failure));
+      if (failure instanceof ApiError && (failure.data as { mfa?: boolean } | undefined)?.mfa) {
+        setNeedsCode(true);
+        setError(failure.message);
+      } else setError(errorMessage(failure));
     }
   };
 
@@ -232,6 +238,18 @@ export const AuthScreen: React.FC<{
             value={values.confirmPassword}
             onChange={(value) => set('confirmPassword', value)}
             error={errors.confirmPassword}
+          />
+        )}
+
+        {needsCode && !register && (
+          <AccountField
+            label="Verification code"
+            name="code"
+            autoComplete="one-time-code"
+            placeholder="6-digit code or recovery code"
+            required
+            value={code}
+            onChange={(value) => { setCode(value); setError(''); }}
           />
         )}
 

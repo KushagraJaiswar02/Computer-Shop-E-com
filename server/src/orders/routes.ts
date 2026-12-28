@@ -76,7 +76,9 @@ export function orderRouter(orders: Orders, authenticate: RequestHandler, admin:
   }
   if (admin) api.patch('/:id/status',async (req,res) => {
     const {action} = z.strictObject({ action:z.enum(['received','processing','dispatched','shipped','delivered']) }).parse(req.body);
-    res.json({ order:await orders.fulfil(z.uuid().parse(req.params.id),action,req.user!.id) });
+    const id=z.uuid().parse(req.params.id);
+    if (action==='dispatched' || action==='shipped') await payments?.reconcileOrderRefunds(id);
+    res.json({ order:await orders.fulfil(id,action,req.user!.id) });
   });
   if (admin) api.post('/:id/cancel',limit,async (req,res) => {
     const { reason } = z.strictObject({reason:z.string().trim().min(1).max(500)}).parse(req.body);

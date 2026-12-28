@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../../features/account/useAuth';
 import { useModalFocus } from '../../hooks/useModalFocus';
 import { HeaderAccount } from './header/HeaderAccount';
+import { HeaderAdminLink } from './header/HeaderActions';
 import { RouteContent } from './RouteContent';
 import { brandConfig } from '../../config/brand';
 import './mobile-store.css';
@@ -158,6 +159,7 @@ export const MobileStoreShell: React.FC = () => {
           >
             <PackagePlus size={19} aria-hidden="true" />
           </Link>
+          <HeaderAdminLink className="mobile-top-action" />
         </header>
       )}
 

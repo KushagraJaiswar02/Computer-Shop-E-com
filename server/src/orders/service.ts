@@ -5,7 +5,7 @@ import { ApiError } from '../auth/service.js';
 import type { ProductRow } from '../catalog/models.js';
 import { maxStock } from '../catalog/validation.js';
 import { maxLines, maxQuantity } from '../cart/validation.js';
-import { queueRefund, type Binding } from '../payments/records.js';
+import { liveExternalRefunds, queueRefund, refundBlocksFulfilment, type Binding } from '../payments/records.js';
 import { orderView, type Checkout, type Line, type Order, type Status } from './model.js';
 
 type Cart = { _id: string; revision: number; lines: { productId: string; quantity: number; observedPriceMinor: number }[] };
@@ -248,6 +248,10 @@ export class Orders {
         if (row.status === 'cancelled') return row;
         if (!['awaiting_payment','received','confirmed','processing'].includes(row.status)) throw conflict('Order cannot be cancelled.');
         if (row.status === 'awaiting_payment') {
+          // Once checkout details reach the browser, money can be captured at any moment until the hold expires.
+          const binding = await this.db.collection<Binding>('razorpayOrders').findOne({_id:id},{session});
+          if (binding && (!binding.launchId || binding.issuedAt))
+            throw conflict('Payment may still be in progress. Check the order after the reservation expires.');
           const activeAttempt = await this.db.collection<{_id:string;shopOrderId:string;providerStatus:string;status:string}>('razorpayPayments').findOne({shopOrderId:id,$or:[{providerStatus:{$in:['authorized','captured']}},{status:'processing'}]},{session});
           if (activeAttempt)
             throw conflict('Payment may still be in progress. Check the order after the reservation expires.');
@@ -287,6 +291,9 @@ export class Orders {
       if (row.status === action) return row;
       if (!from[action].includes(row.status)) throw conflict('Invalid fulfilment transition.');
       if (!['paid','cash_collected'].includes(row.paymentStatus)) throw conflict('Order is not paid.');
+      // Delivery only records what already happened. Every earlier step stops for a refunded order.
+      if (action !== 'delivered' && refundBlocksFulfilment(await liveExternalRefunds(this.db,id,session),row.totalMinor))
+        throw conflict('A refund was issued in Razorpay. Review it under Payment exceptions before fulfilling.');
       if (action === 'dispatched' || action === 'shipped') {
         if (row.reservation.state === 'active') await this.inventory(row,'consume',actor,'admin',action === 'dispatched' ? 'dispatch' : 'shipment',session);
         const shipped=(await update({ status:action, ...(action === 'dispatched' ? { dispatchedAt:now } : { shippedAt:now }), reservation:{ state:'consumed',expiresAt:null } }))!;
