@@ -28,6 +28,10 @@ test('admin manages an order through the existing state machine',async t=>{
   assert.equal((await ctx.request.post(origin+'/api/auth/login',{headers:{Origin:origin,'X-CSRF-Token':token},data:{email:'admin@example.test',password}})).status(),200);
   await go('/admin/orders');
   await page.getByLabel('Search orders').fill(order.id);
+  const row=page.getByRole('row').filter({hasText:'Order Test GPU'});
+  await row.getByText('ORDER-BROWSER · × 1').waitFor();
+  await row.getByRole('img',{name:'Order Test GPU: image unavailable'}).waitFor();
+  await row.getByRole('button',{name:'Copy '+order.id}).waitFor();
   await page.getByRole('button',{name:'View order'}).click();
   const dialog=page.getByRole('dialog');
   await dialog.getByText(/Order Test GPU/).waitFor();

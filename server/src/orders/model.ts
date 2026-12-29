@@ -14,7 +14,9 @@ export const checkoutInput = z.strictObject({
 });
 export type Checkout = z.infer<typeof checkoutInput>;
 export type Status = 'awaiting_payment' | 'received' | 'confirmed' | 'processing' | 'dispatched' | 'shipped' | 'delivered' | 'cancelled' | 'expired' | 'returned';
-export type Line = { productId: string; sku: string; name: string; quantity: number; unitPriceMinor: number; lineTotalMinor: number };
+export type Line = { productId: string; sku: string; name: string; quantity: number; unitPriceMinor: number; lineTotalMinor: number;
+  // Image at purchase. '' = the product had none; absent = order predates image snapshots.
+  imageUrl?: string };
 export type Order = Omit<Checkout,'quoteFingerprint'> & {
   _id: string; customerId: string; requestFingerprint: string; cartRevision: number;
   status: Status; paymentStatus: 'pending' | 'paid' | 'cash_collected' | 'cancelled' | 'expired';
@@ -41,7 +43,7 @@ export async function prepareOrders(db: Db) {
     items:{ bsonType:'array', minItems:1, maxItems:maxLines, items:{ bsonType:'object', additionalProperties:false,
       required:['productId','sku','name','quantity','unitPriceMinor','lineTotalMinor'],
       properties:{ productId:string, sku:string, name:string, quantity:{ bsonType:'number',minimum:1,maximum:maxQuantity,multipleOf:1 },
-        unitPriceMinor:money, lineTotalMinor:money } } },
+        unitPriceMinor:money, lineTotalMinor:money, imageUrl:string } } },
   };
   const validator = { $jsonSchema:{ bsonType:'object', required:Object.keys(properties), additionalProperties:false,
     properties:{ ...properties, receivedAt:date, confirmedAt:date, processingAt:date, dispatchedAt:date, cancelledAt:date, shippedAt:date, deliveredAt:date,
@@ -67,8 +69,8 @@ export async function prepareOrders(db: Db) {
 export function orderView(row: Order) {
   return { id: row._id, status: row.status, paymentMethod: row.paymentMethod, paymentStatus: row.paymentStatus,
     reservationState: row.reservation.state, expiresAt: row.reservation.expiresAt, currency: row.currency,
-    items: row.items.map(({ productId, sku, name, quantity, unitPriceMinor, lineTotalMinor }) =>
-      ({ productId, sku, name, quantity, unitPriceMinor, lineTotalMinor })),
+    items: row.items.map(({ productId, sku, name, quantity, unitPriceMinor, lineTotalMinor, imageUrl }) =>
+      ({ productId, sku, name, quantity, unitPriceMinor, lineTotalMinor, ...(imageUrl && { imageUrl }) })),
     shippingAddress: address.parse(row.shippingAddress), subtotalMinor: row.subtotalMinor, totalMinor: row.totalMinor,
     createdAt: row.createdAt, updatedAt: row.updatedAt, receivedAt: row.receivedAt, confirmedAt: row.confirmedAt, processingAt: row.processingAt, dispatchedAt: row.dispatchedAt,
     shippedAt: row.shippedAt, deliveredAt: row.deliveredAt, cancelledAt: row.cancelledAt, cashCollectedAt: row.cashCollectedAt,

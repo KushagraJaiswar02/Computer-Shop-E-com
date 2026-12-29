@@ -21,7 +21,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../../services/api';
-import { amount, cancellationMessage, useLoad } from '../../features/checkout/Orders';
+import { amount, cancellationMessage, itemName, OrderThumb, totalQuantity, useLoad } from '../../features/checkout/Orders';
 import { providerPaymentLabel, refundLabel } from '../../features/checkout/paymentLabels';
 import {
   AdminButton,
@@ -44,7 +44,7 @@ const statusTone = (status: string): StatusTone => {
   return 'neutral';
 };
 
-type Line = {productId:string;sku:string;name:string;quantity:number;unitPriceMinor:number;lineTotalMinor:number};
+type Line = {productId:string;sku:string;name:string;quantity:number;unitPriceMinor:number;lineTotalMinor:number;imageUrl?:string};
 type Order = {id:string;customerId:string;customerEmail:string|null;status:string;paymentMethod:string;paymentStatus:string;currency:string;
   items:Line[];subtotalMinor:number;totalMinor:number;createdAt:string;updatedAt:string;receivedAt?:string;confirmedAt?:string;processingAt?:string;dispatchedAt?:string;shippedAt?:string;deliveredAt?:string;cancelledAt?:string;
   shippingAddress:{fullName:string;phone:string;street:string;city:string;state:string;postalCode:string}};
@@ -362,8 +362,9 @@ function Detail({id,close,changed}:{id:string;close:()=>void;changed:()=>void}) 
                 <div className="au-od-items">
                   {order.items.map(item => (
                     <div className="au-od-item" key={item.productId}>
+                      <OrderThumb item={item} className="au-order-thumb" />
                       <div className="au-od-item-main">
-                        <span className="au-od-item-name">{item.name}</span>
+                        <span className="au-od-item-name">{itemName(item)}</span>
                         <div className="au-od-item-meta">
                           <span className="au-od-sku">{item.sku}</span>
                           <span className="au-od-qty">× {item.quantity}</span>
@@ -735,13 +736,14 @@ export function AdminOrdersPage() {
         data && (
           <>
             <div className="au-table-wrap">
-              <table className="au-table">
+              <table className="au-table au-orders-table">
                 <thead>
                   <tr>
                     <th>Order</th>
+                    <th>Product</th>
                     <th>Customer</th>
                     <th>Placed</th>
-                    <th>Items</th>
+                    <th>Qty</th>
                     <th>Total</th>
                     <th>Payment</th>
                     <th>Status</th>
@@ -752,17 +754,29 @@ export function AdminOrdersPage() {
                   {data.orders.map(order => (
                     <tr key={order.id}>
                       <td data-label="Order" className="au-num">
-                        <strong>{order.id}</strong>
+                        <CopyChip value={order.id} display={`${order.id.slice(0,8)}…`} title={`Copy full order ID ${order.id}`} />
+                      </td>
+                      <td data-label="Product" className="au-order-product-cell">
+                        <div className="au-order-product">
+                          <OrderThumb item={order.items[0]} className="au-order-thumb" />
+                          <div>
+                            <strong title={itemName(order.items[0])}>{itemName(order.items[0])}</strong>
+                            <small>{order.items[0]?.sku && `${order.items[0].sku} · `}× {order.items[0]?.quantity ?? 0}</small>
+                            {order.items.length > 1 && <small>+{order.items.length - 1} more</small>}
+                          </div>
+                        </div>
                       </td>
                       <td data-label="Customer">
-                        <strong>{order.shippingAddress.fullName}</strong>
-                        <small className="block au-muted">{order.customerEmail ?? 'Email unavailable'}</small>
+                        <div>
+                          <strong>{order.shippingAddress.fullName}</strong>
+                          <small className="block au-muted au-orders-email" title={order.customerEmail ?? undefined}>{order.customerEmail ?? 'Email unavailable'}</small>
+                        </div>
                       </td>
-                      <td data-label="Placed" className="au-muted">
-                        {time(order.createdAt)}
+                      <td data-label="Placed" className="au-muted" title={time(order.createdAt)}>
+                        {shortTime(order.createdAt)}
                       </td>
-                      <td data-label="Items" className="au-num">
-                        {order.items.reduce((sum, item) => sum + item.quantity, 0)}
+                      <td data-label="Qty" className="au-num">
+                        {totalQuantity(order.items)}
                       </td>
                       <td data-label="Total" className="au-num">
                         <strong>{amount(order.totalMinor)}</strong>

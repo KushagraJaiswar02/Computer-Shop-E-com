@@ -266,6 +266,10 @@ test('media uploads, brand CRUD, inline brand creation, and multi-image products
   assert.equal((await admin.json('/admin/brands/nvidia', 'DELETE', {})).status, 409);
   assert.equal((await admin.json(`/admin/media/${up1.data.media.id}`, 'DELETE', {})).status, 409);
   const spare = await admin.upload('/admin/media', VALID_PNG, 'spare.png', 'image/png');
+  // A picture recorded on a past order outlives the product that used it.
+  await connection.db.collection('orders').insertOne({ items: [{ imageUrl: spare.data.media.url }] }, { bypassDocumentValidation: true });
+  assert.equal((await admin.json(`/admin/media/${spare.data.media.id}`, 'DELETE', {})).status, 409);
+  await connection.db.collection('orders').deleteMany({ 'items.imageUrl': spare.data.media.url });
   assert.equal((await admin.json(`/admin/media/${spare.data.media.id}`, 'DELETE', {})).status, 204);
   assert.equal(await connection.db.collection('mediaFiles').countDocuments(), 2);
 });
