@@ -15,6 +15,8 @@ type AdminQuery = { page:number; limit:number; q?:string; status?:Status; paymen
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const conflict = (message: string) => new ApiError(409, message);
 const overdue = { $lte: ['$reservation.expiresAt', '$$NOW'] };
+const primaryImage = (p: ProductRow) => p.images?.[0] ?? p.media?.[0]?.url ?? '';
+
 export class Orders {
   constructor(private connection: Connection) {}
   private get db() { return this.connection.db!; }
@@ -37,7 +39,7 @@ export class Orders {
     const cart = await this.carts.findOne({ _id: owner }, { session });
     const lines = [...cart?.lines ?? []].sort((a,b) => a.productId.localeCompare(b.productId, 'en'));
     const products = await this.products.find({ _id: { $in: lines.map(l => l.productId) }, published: true, archived: false },
-      { session, projection: { sku: 1, name: 1, stock: 1, priceMinor: 1 } }).toArray();
+      { session, projection: { sku: 1, name: 1, stock: 1, priceMinor: 1, images: 1, media: 1 } }).toArray();
     const lookup = new Map(products.map(p => [p._id,p]));
     const items: Line[] = [], issues: { productId: string; reason: string }[] = [], changedPrices: string[] = [];
     for (const { productId, quantity, observedPriceMinor } of lines) {
@@ -49,12 +51,14 @@ export class Orders {
     }
     const subtotalMinor = items.reduce((sum, item) => sum + item.lineTotalMinor, 0);
     const revision = cart?.revision ?? 0;
-    return { revision, items, issues, changedPrices, subtotalMinor, totalMinor: subtotalMinor, currency: 'INR' as const,
+    // Kept out of items so that changing a picture does not invalidate a reviewed quote.
+    const images = new Map(products.map(p => [p._id, primaryImage(p)]));
+    return { revision, images, items, issues, changedPrices, subtotalMinor, totalMinor: subtotalMinor, currency: 'INR' as const,
       canCheckout: !!items.length && !issues.length, quoteFingerprint: hash([owner,revision,items,issues,subtotalMinor]) };
   }
 
   preview(owner: string) {
-    return this.transaction(async session => { const { revision, ...view } = await this.quote(owner,session); return view; });
+    return this.transaction(async session => { const { revision, images, ...view } = await this.quote(owner,session); return view; });
   }
 
   private async inventory(order: Order, movement: 'reserve' | 'release' | 'consume' | 'return', actorId: string,
@@ -111,7 +115,7 @@ export class Orders {
         const order: Order = { _id: id, ...key, requestFingerprint: fingerprint, cartRevision: quote.revision,
           paymentMethod: 'online', shippingAddress: input.shippingAddress, paymentStatus: 'pending',
           status: 'awaiting_payment', reservation: { state: 'active', expiresAt: new Date(+now + 900000) },
-          items: quote.items, currency: 'INR', subtotalMinor: quote.subtotalMinor, totalMinor: quote.totalMinor,
+          items: quote.items.map(item => ({ ...item, imageUrl: quote.images.get(item.productId) ?? '' })), currency: 'INR', subtotalMinor: quote.subtotalMinor, totalMinor: quote.totalMinor,
           createdAt: now, updatedAt: now };
         await this.rows.insertOne(order,{ session });
         await this.history(id,'created',owner,actorRole,null,'awaiting_payment',session);
@@ -138,14 +142,23 @@ export class Orders {
   async detail(id: string, customerId?: string) {
     const row = await this.rows.findOne({ _id: id, ...(customerId && { customerId }) });
     if (!row) throw new ApiError(404,'Order not found');
-    return orderView(await this.current(row));
+    return (await this.views([await this.current(row)]))[0];
+  }
+  // Orders placed before image snapshots borrow the current product image, for display only.
+  // One query per page of orders; the stored order is never rewritten.
+  private async views(rows: Order[]) {
+    const missing = [...new Set(rows.flatMap(row => row.items.filter(item => item.imageUrl === undefined).map(item => item.productId)))];
+    const images = new Map(missing.length ? (await this.products.find({ _id: { $in: missing } },
+      { projection: { images: 1, media: 1 }, maxTimeMS: 3000 }).toArray()).map(p => [p._id, primaryImage(p)]) : []);
+    return rows.map(row => orderView({ ...row, items: row.items.map(item =>
+      item.imageUrl === undefined ? { ...item, imageUrl: images.get(item.productId) } : item) }));
   }
   async list(page: number, limit: number, customerId?: string) {
     const filter = customerId ? { customerId } : {};
     const rows = await this.rows.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page-1)*limit).limit(limit).toArray();
-    const orders = [];
-    for (const row of rows) orders.push(orderView(await this.current(row)));
-    return { orders, page, limit, total: await this.rows.countDocuments(filter) };
+    const current = [];
+    for (const row of rows) current.push(await this.current(row));
+    return { orders: await this.views(current), page, limit, total: await this.rows.countDocuments(filter) };
   }
   async adminList(query:AdminQuery) {
     const filter:Filter<Order> = {};
@@ -166,7 +179,8 @@ export class Orders {
     const ids=rows.map(row=>row.customerId).filter(id=>ObjectId.isValid(id)).map(id=>new ObjectId(id));
     const users=await this.db.collection('users').find({_id:{$in:ids}},{projection:{email:1},maxTimeMS:3000}).toArray();
     const emails=new Map(users.map(user=>[String(user._id),user.email as string]));
-    return {orders:rows.map(row=>({...orderView(row),customerId:row.customerId,customerEmail:emails.get(row.customerId) ?? null})),page:query.page,limit:query.limit,total};
+    const views=await this.views(rows);
+    return {orders:rows.map((row,index)=>({...views[index],customerId:row.customerId,customerEmail:emails.get(row.customerId) ?? null})),page:query.page,limit:query.limit,total};
   }
   async adminDetails(id:string) {
     const row=await this.rows.findOne({_id:id});

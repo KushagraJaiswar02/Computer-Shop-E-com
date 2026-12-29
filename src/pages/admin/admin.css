@@ -370,6 +370,20 @@ a.au-kpi:hover {
 }
 .au-product small { display: block; color: var(--au-muted); margin-top: 2px; font-size: var(--text-xs); }
 
+.au-orders-table th, .au-orders-table td { padding-left: 8px; padding-right: 8px; }
+.au-orders-table .au-num, .au-orders-table .au-badge, .au-orders-table button { white-space: nowrap; }
+.au-orders-email { max-width: 125px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-order-product { display: flex; align-items: center; gap: 10px; }
+.au-order-product > div { min-width: 0; width: 125px; }
+.au-order-product small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-order-product strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; }
+.au-order-product small { color: var(--au-muted); font-size: var(--text-xs); }
+.au-order-thumb {
+  width: 42px; height: 42px; flex: none; overflow: hidden; display: grid; place-items: center; padding: 3px;
+  color: var(--au-muted); background: rgb(var(--color-media-surface));
+  border: 1px solid var(--au-line); border-radius: var(--radius-md);
+}
+
 /* Modals, Drawers & Toasts */
 .au-overlay {
   position: fixed;
@@ -875,6 +889,10 @@ a.au-activity:hover strong { color: var(--au-accent); }
   .au-table td > * { min-width: 0; }
   .au-table td .au-product { max-width: 72%; }
   .au-table td .au-product img { display: none; }
+  .au-table td .au-order-product { flex: 1; justify-content: flex-end; }
+  .au-order-product > div { width: auto; }
+  .au-table.au-orders-table td { padding-left: 0; padding-right: 0; }
+  .au-orders-email { max-width: none; }
   .admin-app .au-mobile-sort { display: block; }
   .admin-app :is(input:not([type=checkbox]):not([type=radio]), select, textarea) { font-size: 16px; }
 }
@@ -1199,7 +1217,7 @@ a.au-activity:hover strong { color: var(--au-accent); }
 .au-od-items { display: flex; flex-direction: column; }
 .au-od-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   padding: 12px 0;

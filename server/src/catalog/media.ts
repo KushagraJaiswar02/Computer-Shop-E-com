@@ -211,13 +211,15 @@ export function adminMedia(connection: Connection, authenticate: RequestHandler,
     const asset = await assets.findOne({ _id: id });
     if (!asset) throw new ApiError(404, 'Media asset not found');
 
-    const [inProduct, inBrand] = await Promise.all([
+    const [inProduct, inBrand, inOrder] = await Promise.all([
       products.findOne({ $or: [{ images: asset.url }, { 'media.mediaId': id }] }, { projection: { _id: 1 } }),
       brands.findOne({ logoUrl: asset.url }, { projection: { _id: 1 } }),
+      connection.db!.collection('orders').findOne({ 'items.imageUrl': asset.url }, { projection: { _id: 1 } }),
     ]);
     if (inProduct || inBrand) {
       throw new ApiError(409, 'Media asset is currently in use and cannot be deleted.');
     }
+    if (inOrder) throw new ApiError(409, 'Media asset is part of a past order and cannot be deleted.');
 
     await assets.deleteOne({ _id: id });
     await files(connection.db!).deleteOne({ _id: asset.filename });

@@ -9,14 +9,18 @@ import { refundLabel } from './paymentLabels';
 import { AccountError, AccountSkeleton, AccountStatus, buttonClass, EmptyAccountState, panelClass, secondaryClass } from '../account/AccountUi';
 import { formatDate } from '../../lib/utils';
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock, CreditCard, MapPin, Package, RefreshCw, ShoppingBag, XCircle } from 'lucide-react';
-import { useStore } from '../../context/StoreContext';
 import { useCart } from '../cart/useCart';
 import { ProductImage } from '../../components/common/ProductImage';
-export type Item = { productId:string; sku:string; name:string; quantity:number; unitPriceMinor:number; lineTotalMinor:number };
+export type Item = { productId:string; sku:string; name:string; quantity:number; unitPriceMinor:number; lineTotalMinor:number; imageUrl?:string };
 export type Order = { id:string; status:string; paymentMethod:'cod'|'online'; paymentStatus:string; items:Item[];
   currency:'INR'; shippingAddress:{fullName:string;street:string;city:string;state:string;postalCode:string;phone:string};
   totalMinor:number; createdAt:string; expiresAt:string|null; receivedAt?:string; confirmedAt?:string; processingAt?:string; dispatchedAt?:string;
   shippedAt?:string; deliveredAt?:string; cancelledAt?:string; returnedAt?:string };
+export const itemName = (item?:Item) => item?.name || 'Product details unavailable';
+export const totalQuantity = (items:Item[]) => items.reduce((sum,item) => sum + item.quantity, 0);
+export function OrderThumb({item,className}:{item?:Item;className:string}) {
+  return <span className={className}><ProductImage src={item?.imageUrl} alt={itemName(item)} loading="lazy" decoding="async" className="h-full w-full object-contain" fallback={<Package className="w-5 h-5" aria-hidden="true" />} /></span>;
+}
 export const amount = (minor:number) => formatPrice(minor/100);
 export const message = (e:unknown) => e instanceof Error ? e.message : 'Could not load this order.';
 type ReadFailure = { message:string; transient:boolean };
@@ -86,7 +90,18 @@ export function AccountOrders() {
     {data && orders.length > 0 && statuses.length > 1 && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter orders by status"><button type="button" onClick={() => setStatusFilter('all')} aria-pressed={statusFilter === 'all'} className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors ${statusFilter === 'all' ? 'border-primary bg-primary text-on-primary shadow-xs' : 'border-border bg-surface text-main hover:border-primary/60 dark:bg-surface dark:text-main'}`}>All ({orders.length})</button>{statuses.map(s => <button key={s} type="button" onClick={() => setStatusFilter(s)} aria-pressed={statusFilter === s} className={`px-3 py-1.5 rounded-full border text-xs font-semibold capitalize transition-colors ${statusFilter === s ? 'border-primary bg-primary text-on-primary shadow-xs' : 'border-border bg-surface text-main hover:border-primary/60 dark:bg-surface dark:text-main'}`}>{label(s)}</button>)}</div>}
     {data && refreshing && <small>Refreshing orders…</small>}
     {!error && !refreshing && data?.orders.length===0 && <EmptyAccountState icon={<Package className="w-5 h-5" />} title="No orders yet" description="When you place an order, it will appear here with payment and delivery tracking details." to="/shop" action="Browse Products" />}
-    {visible.length > 0 && <div className="space-y-3.5">{visible.map(o => <Link className={`${panelClass} block hover:border-primary/60 hover:shadow-sm transition-all`} key={o.id} to={'/account/orders/' + o.id}><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm sm:text-base font-bold text-main dark:text-main">{o.items[0]?.name ?? 'Order'}{o.items.length > 1 && <span className="ml-1.5 text-xs font-medium text-muted">+{o.items.length - 1} more</span>}</p><p className="text-xs text-muted mt-1 font-mono break-all">Order #{o.id} · {formatDate(o.createdAt)}</p></div><AccountStatus status={o.status} /></div><div className="mt-4 pt-3 border-t border-border/70 dark:border-border flex flex-wrap items-center justify-between gap-3 text-xs"><div className="flex flex-wrap items-center gap-x-4 gap-y-1"><span><span className="text-muted">Total: </span><strong className="font-sans text-sm text-main dark:text-main price">{amount(o.totalMinor)}</strong></span><span><span className="text-muted">Payment: </span><span className="font-semibold capitalize text-main dark:text-main">{label(o.paymentStatus)}</span></span></div><span className="inline-flex items-center gap-1 font-semibold text-accent dark:text-primary"><span>View details</span><ArrowRight className="w-3.5 h-3.5" aria-hidden="true" /></span></div></Link>)}</div>}
+    {visible.length > 0 && <div className="space-y-3.5">{visible.map(o => { const first = o.items[0]; const more = o.items.length - 1; return <Link className={`${panelClass} block hover:border-primary/60 hover:shadow-sm transition-all`} key={o.id} to={'/account/orders/' + o.id}>
+      <div className="flex flex-wrap items-start justify-between gap-3"><p className="min-w-0 text-xs text-muted"><span className="font-mono break-all">Order #{o.id}</span> · {formatDate(o.createdAt)}</p><AccountStatus status={o.status} /></div>
+      <div className="mt-3 flex items-start gap-3">
+        <OrderThumb item={first} className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-surface-soft/70 p-1 flex items-center justify-center dark:border-border dark:bg-surface-elevated" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm sm:text-base font-bold text-main dark:text-main line-clamp-2 break-words" title={itemName(first)}>{itemName(first)}</p>
+          <p className="mt-0.5 text-[11px] text-muted font-mono break-all">{first?.sku && `SKU ${first.sku} · `}Qty {first?.quantity ?? 0}</p>
+          {more > 0 && <p className="mt-1 text-xs font-semibold text-muted">+{more} more {more === 1 ? 'item' : 'items'} · {totalQuantity(o.items)} units in total</p>}
+        </div>
+      </div>
+      <div className="mt-4 pt-3 border-t border-border/70 dark:border-border flex flex-wrap items-center justify-between gap-3 text-xs"><div className="flex flex-wrap items-center gap-x-4 gap-y-1"><span><span className="text-muted">Total: </span><strong className="font-sans text-sm text-main dark:text-main price">{amount(o.totalMinor)}</strong></span><span><span className="text-muted">Payment: </span><span className="font-semibold capitalize text-main dark:text-main">{label(o.paymentStatus)}</span></span></div><span className="inline-flex items-center gap-1 font-semibold text-accent dark:text-primary"><span>View details</span><ArrowRight className="w-3.5 h-3.5" aria-hidden="true" /></span></div>
+    </Link>; })}</div>}
 
     {(page > 1 || (data && page * 20 < data.total)) && <div className="flex items-center justify-between gap-3 pt-2"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={secondaryClass}>Previous page</button><span className="text-xs text-muted">Page {page}</span><button type="button" disabled={!data || page * 20 >= data.total} onClick={() => setPage(page + 1)} className={secondaryClass}>Next page</button></div>}
 
@@ -107,7 +122,6 @@ function OrderDetail({orderKey}:{orderKey:string}) {
   const [launchConflict,setLaunchConflict] = useState(false);
   const [launchUnresolved,setLaunchUnresolved] = useState(location.state?.setupUnresolved===true);
   const polls=useRef(0);
-  const { products } = useStore();
   const cart = useCart();
   const navigate = useNavigate();
   const order = data?.order;
@@ -232,12 +246,11 @@ function OrderDetail({orderKey}:{orderKey:string}) {
           <section className={panelClass} aria-label="Purchased products">
             <h2 className="text-base font-bold text-main dark:text-main pb-3 border-b border-border dark:border-border mb-3">Purchased Products ({order.items.length})</h2>
             <ul className="divide-y divide-border/70 dark:divide-border">{order.items.map(i => {
-              const matched = products.find(p => p.id === i.productId);
               return <li key={i.productId} className="py-3 first:pt-0 last:pb-0 flex items-start gap-3">
-                <div className="h-14 w-14 shrink-0 rounded-xl border border-border/70 bg-surface-soft/70 p-1 flex items-center justify-center dark:border-border dark:bg-surface-elevated"><ProductImage src={matched?.images[0]} alt={i.name} className="h-full w-full object-contain" /></div>
+                <OrderThumb item={i} className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-surface-soft/70 p-1 flex items-center justify-center dark:border-border dark:bg-surface-elevated" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm font-semibold text-main dark:text-main">{i.name}</p>
-                  <p className="text-[11px] text-muted mt-0.5 font-mono">SKU {i.sku} · {i.quantity} × {amount(i.unitPriceMinor)}</p>
+                  <p className="text-xs sm:text-sm font-semibold text-main dark:text-main">{itemName(i)}</p>
+                  <p className="text-[11px] text-muted mt-0.5 font-mono">{i.sku && `SKU ${i.sku} · `}{i.quantity} × {amount(i.unitPriceMinor)}</p>
                 </div>
                 <span className="shrink-0 text-sm font-bold font-sans text-main dark:text-main price">{amount(i.lineTotalMinor)}</span>
               </li>;
