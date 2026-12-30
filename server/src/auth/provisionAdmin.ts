@@ -16,7 +16,7 @@ export async function provisionFirstAdmin(connection: Connection, credentials: u
     if (await User.exists({ email: input.email }).session(session)) {
       throw new Error('The email already belongs to an account. No account was changed.');
     }
-    const [admin] = await User.create([{ name: input.name, email: input.email, passwordHash, role: 'admin' }], { session });
+    const [admin] = await User.create([{ name: input.name, email: input.email, passwordHash, role: 'admin', emailVerified: true }], { session });
     return { id: admin.id as string, email: admin.email };
   }, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority', journal: true } }));
 }

@@ -1,8 +1,10 @@
 import type { ClientSession, Db } from 'mongodb';
 import type { Order } from '../orders/model.js';
 import { ApiError } from '../auth/service.js';
+import { ConfigurationError } from '../config/env.js';
 
-export type Binding = { _id:string; customerId:string; provider:'razorpay-test'; amountMinor:number; currency:'INR';
+export type Provider = 'razorpay-test' | 'razorpay-live';
+export type Binding = { _id:string; customerId:string; provider:Provider; amountMinor:number; currency:'INR';
   providerOrderId?:string; createdAt:Date; updatedAt:Date; leaseUntil:Date;
   launchId?:string; operationId?:string; issuedAt?:Date;
   nextPaymentCheck?:Date; lastPaymentCheck?:Date; paymentCheckCount?:number; paymentCheckOutcome?:'checked'|'unresolved'|'error'|'mismatch' };
@@ -47,7 +49,7 @@ export async function validateRefundEligibility(db:Db, order:Order, paymentId:st
   const attempt=await db.collection<Attempt>('razorpayPayments').findOne({_id:paymentId},options);
   const otherRefund=await db.collection<Refund>('razorpayRefunds').findOne({paymentId,_id:{$ne:order._id}},options);
   if(order.paymentMethod!=='online' || order.currency!=='INR' || !Number.isSafeInteger(amount) || amount<=0 ||
-     amount>order.totalMinor || !binding || binding.customerId!==order.customerId || binding.provider!=='razorpay-test' ||
+     amount>order.totalMinor || !binding || binding.customerId!==order.customerId || !['razorpay-test','razorpay-live'].includes(binding.provider) ||
      !binding.providerOrderId || binding.amountMinor!==order.totalMinor || binding.currency!==order.currency || !attempt ||
      attempt._id!==paymentId || attempt.shopOrderId!==order._id || attempt.providerOrderId!==binding.providerOrderId ||
      attempt.providerStatus!=='captured' || attempt.amountMinor!==order.totalMinor || attempt.currency!==order.currency || otherRefund)
@@ -86,7 +88,10 @@ export async function queueLateRefund(db:Db, order:Order, attempt:Attempt, sessi
     actorRole:'payment-provider',previous:null,next:'requested',reason:'payment captured after the order closed',
     paymentId:attempt._id,at:now},{session});
 }
-export async function preparePayments(db:Db) {
+export async function preparePayments(db:Db, provider:Provider) {
+  // Test and live records must never share a database: the sweeps would ask one account about the other's payments.
+  if (await db.collection<Binding>('razorpayOrders').findOne({provider:{$ne:provider}},{projection:{_id:1}}))
+    throw new ConfigurationError('RAZORPAY_MODE does not match the payments already in this database. Use a separate database for live payments.');
   await db.collection('razorpayOrders').createIndex({providerOrderId:1},{unique:true,sparse:true});
   await db.collection('razorpayPayments').createIndex({internalPaymentId:1},{unique:true,sparse:true});
   await db.collection('razorpayPayments').createIndex({shopOrderId:1,updatedAt:-1});

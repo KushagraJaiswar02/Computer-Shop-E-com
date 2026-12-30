@@ -68,8 +68,8 @@ export function createRazorpayService(env: Environment, db: Db,
   connect = (key_id: string, key_secret: string) => new Razorpay({ key_id, key_secret })) {
   if (!env.RAZORPAY_MODE) return null;
   const { RAZORPAY_KEY_ID: keyId, RAZORPAY_KEY_SECRET: secret, RAZORPAY_WEBHOOK_SECRET: webhookSecret } = env;
-  if (env.RAZORPAY_MODE !== 'test' || !keyId?.startsWith('rzp_test_') || !secret || !webhookSecret)
-    throw new Error('Invalid Razorpay Test Mode configuration');
+  if (!keyId?.startsWith('rzp_' + env.RAZORPAY_MODE + '_') || !secret || !webhookSecret)
+    throw new Error('Invalid Razorpay configuration');
   const client = connect(keyId, secret);
 
   return {

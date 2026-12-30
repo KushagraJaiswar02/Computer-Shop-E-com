@@ -1,4 +1,4 @@
-import { Router, type RequestHandler } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { requireCsrf } from '../auth/security.js';
 import { ApiError } from '../auth/service.js';
@@ -8,6 +8,7 @@ import type { Payments } from '../payments/service.js';
 import type { Db } from 'mongodb';
 import { customerPaymentSummary } from '../payments/records.js';
 import { Orders } from './service.js';
+import { assertMayReserve } from './holds.js';
 
 const integer = z.string().regex(/^[1-9]\d{0,4}$/).transform(Number);
 const pagination = z.strictObject({ page:integer.default(1), limit:integer.pipe(z.number().max(100)).default(20) });
@@ -21,13 +22,18 @@ const guard: RequestHandler = (req,res,next) => {
   emptyBody.parse(req.query);
   return requireCsrf(req,res,next);
 };
-export function checkoutRouter(orders: Orders, authenticate: RequestHandler, limit:RequestHandler, payments?:Payments) {
+export function checkoutRouter(orders: Orders, authenticate: RequestHandler, limit:RequestHandler, db:Db,
+  networkTag:(req:Request)=>string, payments?:Payments) {
   const api = Router();
   api.use(authenticate,guard);
-  api.get('/preview', async (req,res) => { emptyBody.parse(req.query); res.json({...await orders.preview(req.user!.id),paymentEnabled:!!payments}); });
+  api.get('/preview', async (req,res) => { emptyBody.parse(req.query); res.json({...await orders.preview(req.user!.id),paymentEnabled:!!payments,
+    ...(payments && {paymentMode:payments.mode}),emailVerified:req.user!.emailVerified}); });
   api.post('/', limit, async (req,res) => {
     const input = checkoutInput.parse(req.body);
-    const { order,created } = await orders.checkout(req.user!.id,input,req.user!.role);
+    const tag = networkTag(req);
+    // A repeat of a request that already created an order only reads it back.
+    if (!await orders.hasRequest(req.user!.id,input.checkoutRequestId)) await assertMayReserve(db,req.user!.id,tag);
+    const { order,created } = await orders.checkout(req.user!.id,input,req.user!.role,tag);
     let payment;
     if (payments && order.status==='awaiting_payment') {
       // Checkout has committed. Return its identity even when the provider needs a retry.

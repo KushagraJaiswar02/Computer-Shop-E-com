@@ -15,6 +15,7 @@
     "provision:admin": "node --env-file-if-exists=.env scripts/provision-admin.mjs",
     "provision:admin:prod": "node --env-file-if-exists=.env scripts/provision-production-admin.mjs",
     "reset:admin-mfa": "node --env-file-if-exists=.env scripts/reset-admin-mfa.mjs",
+    "reset:admin-password": "node --env-file-if-exists=.env scripts/reset-admin-password.mjs",
     "migrate:media": "node --env-file-if-exists=.env scripts/migrate-media.mjs",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "test": "pnpm run build && node --test test/*.test.mjs",
@@ -27,7 +28,8 @@
     "express-session": "^1.19.0",
     "helmet": "^8.3.0",
     "mongodb": "~7.9.0",
-    "mongoose": "^9.13.1",
+    "mongoose": "~9.13.7",
+    "nodemailer": "^11.4.1",
     "razorpay": "^2.9.8",
     "zod": "^4.6.7"
   },
@@ -36,6 +38,7 @@
     "@types/express": "^5.0.6",
     "@types/express-session": "^1.19.0",
     "@types/node": "^22.10.1",
+    "@types/nodemailer": "^8.0.2",
     "typescript": "^5.6.3"
   }
 }

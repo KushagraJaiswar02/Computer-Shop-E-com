@@ -6,6 +6,8 @@ import type { ProductRow } from '../catalog/models.js';
 import { maxStock } from '../catalog/validation.js';
 import { maxLines, maxQuantity } from '../cart/validation.js';
 import { liveExternalRefunds, queueRefund, refundBlocksFulfilment, type Binding } from '../payments/records.js';
+import { businessRange } from '../dates.js';
+import { isPayable } from '../catalog/validation.js';
 import { orderView, type Checkout, type Line, type Order, type Status } from './model.js';
 
 type Cart = { _id: string; revision: number; lines: { productId: string; quantity: number; observedPriceMinor: number }[] };
@@ -44,7 +46,8 @@ export class Orders {
     const items: Line[] = [], issues: { productId: string; reason: string }[] = [], changedPrices: string[] = [];
     for (const { productId, quantity, observedPriceMinor } of lines) {
       const p = lookup.get(productId);
-      if (!p) { issues.push({ productId, reason: 'unavailable' }); continue; }
+      // A price of zero or below can never be paid, so it is treated as not for sale.
+      if (!p || !isPayable(p.priceMinor)) { issues.push({ productId, reason: 'unavailable' }); continue; }
       if (p.stock < quantity) issues.push({ productId, reason: 'insufficient_stock' });
       if (observedPriceMinor !== p.priceMinor) changedPrices.push(productId);
       items.push({ productId, sku: p.sku, name: p.name, quantity, unitPriceMinor: p.priceMinor, lineTotalMinor: p.priceMinor * quantity });
@@ -54,7 +57,7 @@ export class Orders {
     // Kept out of items so that changing a picture does not invalidate a reviewed quote.
     const images = new Map(products.map(p => [p._id, primaryImage(p)]));
     return { revision, images, items, issues, changedPrices, subtotalMinor, totalMinor: subtotalMinor, currency: 'INR' as const,
-      canCheckout: !!items.length && !issues.length, quoteFingerprint: hash([owner,revision,items,issues,subtotalMinor]) };
+      canCheckout: !!items.length && !issues.length && Number.isSafeInteger(subtotalMinor), quoteFingerprint: hash([owner,revision,items,issues,subtotalMinor]) };
   }
 
   preview(owner: string) {
@@ -91,7 +94,11 @@ export class Orders {
     }
   }
 
-  async checkout(owner: string, input: Checkout, actorRole: 'customer' | 'admin' = 'customer') {
+  async hasRequest(customerId: string, checkoutRequestId: string) {
+    return !!await this.rows.findOne({ customerId, checkoutRequestId }, { projection: { _id: 1 } });
+  }
+
+  async checkout(owner: string, input: Checkout, actorRole: 'customer' | 'admin' = 'customer', networkTag?: string) {
     if (input.paymentMethod !== 'online') throw new ApiError(400,'Online payment is the only checkout method.');
     const key = { customerId: owner, checkoutRequestId: input.checkoutRequestId };
     const fingerprint = hash([input.quoteFingerprint,'online',input.shippingAddress]);
@@ -116,7 +123,7 @@ export class Orders {
           paymentMethod: 'online', shippingAddress: input.shippingAddress, paymentStatus: 'pending',
           status: 'awaiting_payment', reservation: { state: 'active', expiresAt: new Date(+now + 900000) },
           items: quote.items.map(item => ({ ...item, imageUrl: quote.images.get(item.productId) ?? '' })), currency: 'INR', subtotalMinor: quote.subtotalMinor, totalMinor: quote.totalMinor,
-          createdAt: now, updatedAt: now };
+          createdAt: now, updatedAt: now, ...(networkTag && { networkTag }) };
         await this.rows.insertOne(order,{ session });
         await this.history(id,'created',owner,actorRole,null,'awaiting_payment',session);
         await this.inventory(order,'reserve',owner,actorRole,'checkout',session);
@@ -164,8 +171,8 @@ export class Orders {
     const filter:Filter<Order> = {};
     if (query.status) filter.status=query.status;
     if (query.paymentStatus) filter.paymentStatus=query.paymentStatus;
-    if (query.from || query.to) filter.createdAt={...(query.from && {$gte:new Date(query.from+'T00:00:00.000Z')}),
-      ...(query.to && {$lt:new Date(new Date(query.to+'T00:00:00.000Z').getTime()+86400000)})};
+    const created=businessRange(query.from,query.to);
+    if (created) filter.createdAt=created;
     if (query.q) {
       const pattern=new RegExp(query.q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i');
       const users=await this.db.collection('users').find({email:pattern},{projection:{_id:1},maxTimeMS:3000}).limit(501).toArray();
@@ -192,7 +199,7 @@ export class Orders {
   async adminHistory(id:string,page:number,limit:number) {
     if (!await this.rows.findOne({_id:id},{projection:{_id:1}})) throw new ApiError(404,'Order not found');
     const filter={orderId:id};
-    const [history,total]=await Promise.all([this.db.collection('orderHistory').find(filter,{projection:{_id:0},maxTimeMS:3000})
+    const [history,total]=await Promise.all([this.db.collection('orderHistory').find(filter,{projection:{_id:0,mail:0},maxTimeMS:3000})
       .sort({at:-1,_id:-1}).skip((page-1)*limit).limit(limit).toArray(),this.db.collection('orderHistory').countDocuments(filter,{maxTimeMS:3000})]);
     return {history,total,page,limit};
   }

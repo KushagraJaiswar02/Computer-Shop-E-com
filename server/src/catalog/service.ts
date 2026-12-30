@@ -3,7 +3,7 @@ import { MongoServerError, type ClientSession, type Filter, type Sort } from 'mo
 import type { Connection } from 'mongoose';
 import { ApiError } from '../auth/service.js';
 import { publicBrand, publicCategory, publicProduct, type AuditRow, type BrandRow, type CategoryRow, type ProductRow } from './models.js';
-import { createProduct, maxStock, type BrandInput, type BrandPatch, type CategoryInput, type ProductInput, type Adjustment, type Listing } from './validation.js';
+import { createProduct, isPayable, maxStock, type BrandInput, type BrandPatch, type CategoryInput, type ProductInput, type Adjustment, type Listing } from './validation.js';
 import type { MediaAssetRow } from './media.js';
 
 
@@ -225,7 +225,7 @@ export class Catalog {
     if (query.brand) filter.brandId = { $in: query.brand };
     const conditions: Filter<ProductRow>[] = [];
     for (const [name,value] of query.spec ?? []) conditions.push({attributes:{$elemMatch:{name,value}}});
-    if (query.inStock) conditions.push({ $or: [{ stock: { $gt: 0 } }, { allowBackorder: true }] });
+    if (query.inStock) conditions.push({ stock: { $gt: 0 } });
     if (query.deal) filter.discountPercent = { $gt: 0 };
     if (query.minPrice !== undefined || query.maxPrice !== undefined) {
       filter.priceMinor = { ...(query.minPrice !== undefined && { $gte: query.minPrice }),
@@ -281,6 +281,10 @@ export class Catalog {
 
   async setPublication(actor: string, id: string, published: boolean, archive = false) {
     await this.write(async session => {
+      if (published) {
+        const row = await this.products.findOne({ _id: id, archived: false }, { session, projection: { priceMinor: 1 } });
+        if (row && !isPayable(row.priceMinor)) throw new ApiError(400, 'Set a price of at least ₹1 before publishing this product.');
+      }
       const result = await this.products.updateOne({ _id: id, archived: false },
         { $set: { published, archived: archive, updatedAt: new Date() } }, { session });
       if (!result.matchedCount) throw missing();

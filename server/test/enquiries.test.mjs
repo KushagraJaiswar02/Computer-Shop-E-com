@@ -59,10 +59,10 @@ test('enquiries reach the admin and stay private', liveOptions, async t => {
   assert.equal(listed.data.total, 1);
   assert.equal(listed.data.enquiries[0].email, 'asha@example.test');
   const path = '/admin/enquiries/' + sent.data.id;
-  assert.equal((await own(path, 'PATCH', { status: 'Closed' })).status, 403);
-  assert.equal((await admin(path, 'PATCH', { status: 'Closed' }, { 'X-CSRF-Token': '' })).status, 403);
+  assert.equal((await own(path, 'PATCH', { status: 'Resolved' })).status, 403);
+  assert.equal((await admin(path, 'PATCH', { status: 'Resolved' }, { 'X-CSRF-Token': '' })).status, 403);
   assert.equal((await admin(path, 'PATCH', { status: 'Gone' })).status, 400);
-  assert.equal((await admin(path, 'PATCH', { status: 'Closed' })).status, 204);
+  assert.equal((await admin(path, 'PATCH', { status: 'Resolved' })).status, 204);
   assert.equal((await admin('/admin/enquiries?status=open')).data.total, 1);
 
   const spammer = client('198.51.100.7'); await spammer.start();

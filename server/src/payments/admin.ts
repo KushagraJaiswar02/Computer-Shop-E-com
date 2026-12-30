@@ -1,10 +1,10 @@
 import { ObjectId, type Db, type Document } from 'mongodb';
 import { ApiError } from '../auth/service.js';
+import { businessRange } from '../dates.js';
 
 type ListQuery = { page:number; limit:number; q?:string; status?:string; from?:string; to?:string; sort:'date-desc'|'date-asc'|'amount-desc'|'amount-asc' };
 const safePattern = (value:string) => new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i');
-const dates = (query:ListQuery) => ({...(query.from && {$gte:new Date(query.from+'T00:00:00.000Z')}),
-  ...(query.to && {$lt:new Date(new Date(query.to+'T00:00:00.000Z').getTime()+86400000)})});
+const dates = (query:ListQuery) => businessRange(query.from,query.to)!;
 const pages = (query:ListQuery) => [{ $skip:(query.page-1)*query.limit }, { $limit:query.limit }];
 const lookupOrder:Document[] = [
   {$lookup:{from:'orders',localField:'shopOrderId',foreignField:'_id',as:'order'}},
