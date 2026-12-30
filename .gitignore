@@ -9,3 +9,9 @@ node_modules
 /server/uploads/
 /dist/
 /tsconfig.tsbuildinfo
+
+# Local build output and caches
+/.codex-build/
+*.tsbuildinfo
+/coverage/
+/.vite/
