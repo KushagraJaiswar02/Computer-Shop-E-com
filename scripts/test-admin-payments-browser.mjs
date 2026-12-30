@@ -40,4 +40,28 @@ test('admin can inspect stored payment, refund and exception records',async t=>{
   await page.getByText('Provider records did not match the shop payment details.',{exact:false}).waitFor();
   await page.getByText('Unrecognized check result. Review the technical code.',{exact:false}).waitFor();
   await page.getByText('constructor',{exact:true}).waitFor();
+  await page.unroute('**/api/admin/payment-exceptions?*');
+
+  // Two notifications for a payment this shop never took: one card, and no link to an order that is not there.
+  const event={provider:'razorpay',providerPaymentId:'pay_Elsewhere',providerOrderId:'order_Elsewhere',amountMinor:45000,currency:'INR'};
+  await db.collection('razorpayEvents').insertMany(['authorized','captured'].map(status=>({_id:'evt_'+status,digest:status,event:{...event,status},status:'retry',tries:9,createdAt:now,updatedAt:now})));
+  // And a checkout whose order does exist.
+  const real=randomUUID();
+  await db.collection('orders').insertOne({_id:real,customerId:randomBytes(12).toString('hex'),status:'expired',paymentStatus:'expired',paymentMethod:'online',currency:'INR',
+    items:[{productId:'p',sku:'P',name:'Linked Product',quantity:1,unitPriceMinor:12000,lineTotalMinor:12000}],subtotalMinor:12000,totalMinor:12000,createdAt:now,updatedAt:now,
+    reservation:{state:'released',expiresAt:null},shippingAddress:{fullName:'Linked Customer',phone:'9123456789',street:'1 Road',city:'Pune',state:'MH',postalCode:'411001'}},{bypassDocumentValidation:true});
+  await db.collection('razorpayOrders').insertOne({_id:real,customerId:randomBytes(12).toString('hex'),provider:'razorpay-test',providerOrderId:'order_Linked',amountMinor:12000,currency:'INR',createdAt:now,updatedAt:now,leaseUntil:now,paymentCheckOutcome:'unresolved'});
+  for (const width of [1280,375]) {
+    await page.setViewportSize({width,height:850});
+    await go('/admin/payment-exceptions');
+    const stray=page.getByRole('article').filter({hasText:'pay_Elsewhere'});
+    await stray.getByText('No matching order in this shop').waitFor();
+    assert.equal(await stray.count(),1);
+    await stray.getByText('2 notifications').waitFor();
+    assert.equal(await stray.getByRole('link',{name:/View order/}).count(),0);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`exceptions overflow at ${width}`);
+    if (process.env.SHOTS) await page.screenshot({path:`${process.env.SHOTS}/exceptions-${width}.png`,fullPage:true});
+    await page.getByRole('article').filter({hasText:'order_Linked'}).getByRole('link',{name:/View order/}).click();
+    await page.getByRole('dialog').getByText('Linked Product').first().waitFor();
+  }
 });

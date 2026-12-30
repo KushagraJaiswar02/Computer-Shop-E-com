@@ -85,6 +85,8 @@ export class AdminPaymentReads {
   async exceptions(page:number,limit:number) {
     // A capture whose refund has been processed needs nothing more from staff.
     const returned={$and:[{$eq:['$refund.status','processed']},{$eq:['$refund.paymentId','$_id']}]};
+    // The page links to an order only when it is really there.
+    const orderFound={$ne:[{$ifNull:['$order',null]},null]};
     const pipeline:Document[]=[{$lookup:{from:'orders',localField:'shopOrderId',foreignField:'_id',as:'order'}},{$set:{order:{$first:'$order'}}},
       {$lookup:{from:'razorpayOrders',localField:'shopOrderId',foreignField:'_id',as:'binding'}},{$set:{binding:{$first:'$binding'}}},
       {$lookup:{from:'razorpayRefunds',localField:'shopOrderId',foreignField:'_id',as:'refund'}},{$set:{refund:{$first:'$refund'}}},
@@ -98,7 +100,7 @@ export class AdminPaymentReads {
         {$cond:[{$and:[{$eq:['$providerStatus','captured']},{$ne:[{$ifNull:['$order',null]},null]},{$in:['$order.status',['awaiting_payment','expired']]},{$not:[returned]}]},'capture_order_needs_investigation',null]},
         {$cond:[{$and:[{$eq:['$status','paid']},{$ne:[{$ifNull:['$order',null]},null]},{$ne:['$order.paymentStatus','paid']}]},'payment_order_status_mismatch',null]},
       ],as:'issue',cond:{$ne:['$$issue',null]}}}}},{$match:{'issues.0':{$exists:true}}},
-      {$project:{_id:0,kind:{$literal:'payment'},paymentId:'$_id',orderId:'$shopOrderId',providerOrderId:1,status:1,providerStatus:1,updatedAt:1,issues:1,orderStatus:'$order.status',orderPaymentStatus:'$order.paymentStatus',refundStatus:'$refund.status'}},
+      {$project:{_id:0,kind:{$literal:'payment'},paymentId:'$_id',orderId:'$shopOrderId',orderFound,amountMinor:1,providerOrderId:1,status:1,providerStatus:1,updatedAt:1,issues:1,orderStatus:'$order.status',orderPaymentStatus:'$order.paymentStatus',refundStatus:'$refund.status'}},
       {$unionWith:{coll:'razorpayRefunds',pipeline:[{$lookup:{from:'razorpayPayments',localField:'paymentId',foreignField:'_id',as:'attempt'}},
         {$lookup:{from:'razorpayExternalRefunds',localField:'_id',foreignField:'orderId',as:'external'}},
         {$set:{attempt:{$first:'$attempt'},externalMinor:{$sum:{$map:{input:{$filter:{input:'$external',as:'row',cond:{$ne:['$$row.status','failed']}}},as:'row',in:'$$row.amount'}}}}},{$set:{issues:{$filter:{input:[
@@ -106,19 +108,30 @@ export class AdminPaymentReads {
           {$cond:[{$and:[{$ne:[{$ifNull:['$attempt',null]},null]},{$or:[{$ne:['$attempt.shopOrderId','$_id']},{$ne:['$attempt.amountMinor',{$add:['$amount','$externalMinor']}]}]}]},'refund_payment_mismatch',null]},
           {$cond:[{$in:['$status',['requested','pending','failed']]},'refund_needs_followup',null]},
         ],as:'issue',cond:{$ne:['$$issue',null]}}}}},{$match:{'issues.0':{$exists:true}}},
-        {$project:{_id:0,kind:{$literal:'refund'},paymentId:1,orderId:'$_id',status:1,refundStatus:'$status',updatedAt:1,issues:1,lastError:'$lastError.message',stoppedAt:1,needsAttentionAt:1}}]}},
+        {$lookup:{from:'orders',localField:'_id',foreignField:'_id',as:'order'}},{$set:{order:{$first:'$order'}}},
+        {$project:{_id:0,kind:{$literal:'refund'},paymentId:1,orderId:'$_id',orderFound,amountMinor:'$amount',refundId:'$providerRefundId',orderStatus:'$order.status',orderPaymentStatus:'$order.paymentStatus',status:1,refundStatus:'$status',updatedAt:1,issues:1,lastError:'$lastError.message',stoppedAt:1,needsAttentionAt:1}}]}},
       {$unionWith:{coll:'razorpayExternalRefunds',pipeline:[{$match:{status:{$ne:'failed'},releasedAt:{$exists:false}}},
         {$lookup:{from:'orders',localField:'orderId',foreignField:'_id',as:'order'}},{$set:{order:{$first:'$order'}}},
         {$match:{'order.status':{$nin:['cancelled','returned','expired','delivered']}}},
-        {$project:{_id:0,kind:{$literal:'external_refund'},refundId:'$_id',paymentId:1,orderId:1,amountMinor:'$amount',status:1,refundStatus:'$status',updatedAt:1,
+        {$project:{_id:0,kind:{$literal:'external_refund'},refundId:'$_id',paymentId:1,orderId:1,orderFound,amountMinor:'$amount',status:1,refundStatus:'$status',updatedAt:1,
           issues:{$literal:['external_refund_needs_review']},orderStatus:'$order.status',orderPaymentStatus:'$order.paymentStatus'}}]}},
       {$unionWith:{coll:'razorpayEvents',pipeline:[{$match:{status:'retry',tries:{$gte:3}}},
-        {$project:{_id:0,kind:{$literal:'event'},orderId:{$literal:'unknown'},paymentId:'$event.providerPaymentId',providerOrderId:'$event.providerOrderId',status:1,updatedAt:1,
+        // Razorpay sends several notifications for one payment. Staff have one thing to look into.
+        {$group:{_id:{payment:{$ifNull:['$event.providerPaymentId','']},order:{$ifNull:['$event.providerOrderId','']},refund:{$ifNull:['$event.refundId','']}},
+          notices:{$sum:1},createdAt:{$min:'$createdAt'},updatedAt:{$max:'$updatedAt'},amountMinor:{$max:'$event.amountMinor'}}},
+        {$lookup:{from:'razorpayOrders',localField:'_id.order',foreignField:'providerOrderId',as:'binding'}},
+        {$lookup:{from:'razorpayPayments',localField:'_id.payment',foreignField:'_id',as:'attempt'}},
+        {$set:{shopOrderId:{$ifNull:[{$first:'$binding._id'},{$first:'$attempt.shopOrderId'},'']}}},
+        {$lookup:{from:'orders',localField:'shopOrderId',foreignField:'_id',as:'order'}},{$set:{order:{$first:'$order'}}},
+        {$project:{_id:0,kind:{$literal:'event'},orderId:{$cond:[{$eq:['$shopOrderId','']},'$$REMOVE','$shopOrderId']},orderFound,notices:1,createdAt:1,amountMinor:1,
+          paymentId:{$cond:[{$eq:['$_id.payment','']},'$$REMOVE','$_id.payment']},providerOrderId:{$cond:[{$eq:['$_id.order','']},'$$REMOVE','$_id.order']},
+          refundId:{$cond:[{$eq:['$_id.refund','']},'$$REMOVE','$_id.refund']},status:{$literal:'retry'},updatedAt:1,orderStatus:'$order.status',orderPaymentStatus:'$order.paymentStatus',
           issues:{$literal:['webhook_event_not_applied']}}}]}},
       {$unionWith:{coll:'razorpayOrders',pipeline:[{$lookup:{from:'orders',localField:'_id',foreignField:'_id',as:'order'}},
         {$lookup:{from:'razorpayPayments',localField:'_id',foreignField:'shopOrderId',as:'attempts'}},
         {$match:{$or:[{'order.0':{$exists:false},'attempts.0':{$exists:false}},{paymentCheckOutcome:{$in:['error','mismatch','unresolved']}}]}},
-        {$project:{_id:0,kind:{$literal:'binding'},orderId:'$_id',providerOrderId:1,status:{$literal:'pending'},updatedAt:1,
+        {$set:{order:{$first:'$order'}}},
+        {$project:{_id:0,kind:{$literal:'binding'},orderId:'$_id',orderFound,orderStatus:'$order.status',orderPaymentStatus:'$order.paymentStatus',amountMinor:1,createdAt:1,providerOrderId:1,status:{$literal:'pending'},updatedAt:1,
           issues:{$cond:[{$in:['$paymentCheckOutcome',['error','mismatch','unresolved']]},[{$concat:['provider_check_', '$paymentCheckOutcome']}],['missing_order']]}}}]}},
       {$sort:{updatedAt:-1,orderId:-1,paymentId:-1}},
       {$facet:{items:[{$skip:(page-1)*limit},{$limit:limit}],count:[{$count:'value'}]}}];
