@@ -218,12 +218,17 @@ export interface HardwareEnquiry {
   createdAt: string;
   customerName: string;
   email: string;
-  phone: string;
+  phone?: string;
   companyName?: string;
-  enquiryType: 'custom_pc_build' | 'bulk_procurement' | 'compatibility_check' | 'component_availability';
+  enquiryType: 'product_question' | 'custom_pc_build' | 'bulk_procurement' | 'compatibility_check' | 'component_availability';
   targetBudget?: string;
   message: string;
-  status: 'New' | 'In Review' | 'Quotation Sent' | 'Closed';
+  status: 'New' | 'Under Review' | 'Quotation Sent' | 'Resolved';
+  product?: { id: string; name: string; sku: string; priceMinor: number; imageUrl?: string };
+  /** Staff only. */
+  note?: string;
+  updatedAt?: string;
+  hasAccount?: boolean;
 }
 
 export interface FilterState {

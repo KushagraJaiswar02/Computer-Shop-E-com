@@ -27,6 +27,7 @@ export interface ProductRequest {
   userId: string | null;
   createdAt: string;
   message: string;
+  productName?: string;
   status: HardwareEnquiry['status'] | 'Received' | 'Searching' | 'Available' | 'Unavailable';
   isMock: boolean;
 }

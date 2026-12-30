@@ -39,7 +39,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, 
   const compareDisabled = !compared && compareList.length >= MAX_COMPARE;
   const unavailable = product.stockStatus === 'out_of_stock' || product.stock <= 0;
   const lowStock = !unavailable && (product.stockStatus === 'low_stock');
-  const stockLabel = product.stockStatus === 'backorder' ? 'Backorder' : unavailable ? 'Out of stock' : lowStock ? `Only ${product.stock} left` : 'In stock';
+  const stockLabel = unavailable ? 'Out of stock' : lowStock ? `Only ${product.stock} left` : 'In stock';
   const stockColor = unavailable ? 'text-danger-ink dark:text-danger-ink' : lowStock ? 'text-warning-ink dark:text-warning-ink' : 'text-success-ink dark:text-success-ink';
   const stockDot = unavailable ? 'bg-danger' : lowStock ? 'bg-warning' : 'bg-success';
   const chips = useMemo(() => extractSpecChips(product), [product]);

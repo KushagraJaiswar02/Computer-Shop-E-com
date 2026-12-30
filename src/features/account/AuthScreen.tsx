@@ -43,7 +43,7 @@ export const AuthScreen: React.FC<{
 
   const [values, setValues] = useState({
     name: '',
-    email: '',
+    email: typeof location.state?.email === 'string' ? location.state.email : '',
     password: '',
     confirmPassword: '',
   });
@@ -95,7 +95,7 @@ export const AuthScreen: React.FC<{
         setValues({ name: '', email: submitted.email, password: '', confirmPassword: '' });
         navigate('/login?returnTo=' + encodeURIComponent(returnTo), {
           replace: true,
-          state: { registered: true },
+          state: { registered: true, email: submitted.email },
         });
       } else {
         await auth.login({ email: submitted.email, password: submitted.password, ...(needsCode && { code: code.trim() }) });
@@ -109,7 +109,8 @@ export const AuthScreen: React.FC<{
   };
 
   if (!auth.initializing && auth.user && !auth.busy) {
-    return <Navigate to={returnTo} replace />;
+    const confirmFirst = location.state?.registered && !auth.user.emailVerified;
+    return <Navigate to={confirmFirst ? '/verify-email?returnTo=' + encodeURIComponent(returnTo) : returnTo} replace />;
   }
 
   const otherPath = `${register ? '/login' : '/register'}?returnTo=${encodeURIComponent(returnTo)}`;
@@ -157,7 +158,7 @@ export const AuthScreen: React.FC<{
           <FormMessage success="Password changed. Sign in again." />
         )}
         {!register && location.state?.registered && (
-          <FormMessage success="Account created. Sign in to continue." />
+          <FormMessage success="Account created. Sign in, then enter the code we emailed you." />
         )}
         {auth.notice && <FormMessage error={auth.notice} />}
       </div>
@@ -251,6 +252,10 @@ export const AuthScreen: React.FC<{
             value={code}
             onChange={(value) => { setCode(value); setError(''); }}
           />
+        )}
+
+        {!register && (
+          <p className="text-right text-xs"><Link to="/forgot-password" className={linkClass}>Forgot password?</Link></p>
         )}
 
         <FormMessage error={error} />

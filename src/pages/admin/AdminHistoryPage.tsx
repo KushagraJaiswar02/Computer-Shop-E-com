@@ -1,3 +1,4 @@
+import { formatDateTime } from '../../lib/utils';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Clock } from 'lucide-react';
@@ -47,7 +48,7 @@ export function AdminHistoryPage() {
     <div className="au-stack">
       <PageHeading
         title="Activity log"
-        description="Recorded catalogue, stock, order, payment and customer-security events (UTC)."
+        description="Recorded catalogue, stock, order, payment and customer-security events (India time)."
       />
 
       <div className="au-toolbar">
@@ -109,7 +110,7 @@ export function AdminHistoryPage() {
                   <div>
                     <strong style={{ textTransform: 'capitalize' }}>{e.action.replace(/[._]/g, ' ')}</strong>
                     <small>
-                      {new Date(e.at).toLocaleString()} · Actor: {e.actorId || 'Not recorded'} · Entity:{' '}
+                      {formatDateTime(e.at)} · Actor: {e.actorId || 'Not recorded'} · Entity:{' '}
                       <span className="au-num">{e.entityId}</span>
                     </small>
                   </div>

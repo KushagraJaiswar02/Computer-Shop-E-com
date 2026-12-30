@@ -1,4 +1,5 @@
 import { brandConfig } from '../../config/brand';
+import { businessConfig } from '../../config/business';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useCategoryDirectory } from '../../features/catalog/useCategoryDirectory';
@@ -15,8 +16,10 @@ export const Footer: React.FC<{ homeBackground?: boolean }> = ({ homeBackground 
             <span className="text-base font-extrabold tracking-tight text-main">{brandConfig.shopName}</span>
           </Link>
           <p className="text-main font-medium">{brandConfig.tagline}</p>
-          <p className="max-w-sm leading-relaxed text-muted">Computer hardware storefront demonstration. Product, price and availability data are examples for review.</p>
-          <p className="text-muted">Retailer contact details and fulfillment policies have not been configured.</p>
+          {businessConfig.address && <p className="max-w-sm whitespace-pre-line leading-relaxed text-muted">{businessConfig.address}</p>}
+          {businessConfig.phone && <p>{businessConfig.phone}</p>}
+          {businessConfig.email && <p className="break-all">{businessConfig.email}</p>}
+          <p className="max-w-sm leading-relaxed text-muted">Questions about a part or an order? <Link to="/contact" className="font-semibold text-accent hover:underline">Contact us</Link>.</p>
         </div>
 
         <nav aria-label="Hardware categories">
@@ -34,15 +37,16 @@ export const Footer: React.FC<{ homeBackground?: boolean }> = ({ homeBackground 
             <li><Link to="/account/orders" className="hover:text-main">Order history</Link></li>
             <li><Link to="/wishlist" className="hover:text-main">Wishlist</Link></li>
             <li><Link to="/compare" className="hover:text-main">Compare products</Link></li>
-            <li><Link to="/contact" className="hover:text-main">Contact page</Link></li>
-            <li><Link to="/policies" className="hover:text-main">Store information</Link></li>
+            <li><Link to="/about" className="hover:text-main">About us</Link></li>
+            <li><Link to="/contact" className="hover:text-main">Contact</Link></li>
+            <li><Link to="/policies" className="hover:text-main">Policies</Link></li>
           </ul>
         </nav>
       </div>
 
       <div className="mt-8 flex flex-col items-start justify-between gap-2 border-t border-border pt-5 text-[11px] text-muted sm:flex-row sm:items-center">
-        <p><strong className="text-muted">Test storefront.</strong> Checkout saves test orders. Payments, when enabled, use Razorpay Test Mode.</p>
-        <p>Retailer business details and policies must be supplied before launch.</p>
+        <p>© {new Date().getFullYear()} {businessConfig.legalName || brandConfig.shopName}{businessConfig.gstin && ` · GSTIN ${businessConfig.gstin}`}</p>
+        <p>Prices are in Indian rupees. Stock and price are confirmed at checkout.</p>
       </div>
     </div>
   </footer>

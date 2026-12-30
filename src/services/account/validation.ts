@@ -88,6 +88,6 @@ export function getPasswordStrength(password: string): PasswordStrength {
 
 export const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 export function safeReturnTo(value: string | null | undefined) {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || /[\\\u0000-\u001f]/.test(value) || /^\/(?:login|register)(?:[/?#]|$)|^\/auth\//i.test(value)) return '/account';
+  if (!value || !value.startsWith('/') || value.startsWith('//') || /[\\\u0000-\u001f]/.test(value) || /^\/(?:login|register|verify-email|forgot-password|admin-recovery)(?:[/?#]|$)|^\/auth\//i.test(value)) return '/account';
   return value;
 }

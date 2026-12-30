@@ -48,7 +48,7 @@ const searchProducts = async (query: string) => query
 export function useProductSuggestions(input: string) {
   const [query, setQuery] = useState('');
   useEffect(() => {
-    const timer = window.setTimeout(() => setQuery(input.trim()), 180);
+    const timer = window.setTimeout(() => setQuery(input.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [input]);
   const result = useCatalogRequest(query, searchProducts);

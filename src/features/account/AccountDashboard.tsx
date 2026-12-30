@@ -97,6 +97,13 @@ export const AccountDashboard: React.FC = () => {
         </div>
       </section>
 
+      {user && !user.emailVerified && (
+        <section role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/50 bg-warning/10 p-4 text-sm text-warning-ink">
+          <span>Confirm your email address to place orders and receive order updates.</span>
+          <Link to="/verify-email" className={secondaryClass}>Confirm email</Link>
+        </section>
+      )}
+
       {/* Statistics Cards */}
       <section aria-label="Account statistics" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {stats.map((stat) => {

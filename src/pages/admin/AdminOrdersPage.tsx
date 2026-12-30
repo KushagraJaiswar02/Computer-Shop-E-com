@@ -1,3 +1,4 @@
+import { formatDateTime, formatShortDateTime } from '../../lib/utils';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -54,11 +55,9 @@ type Details = {order:Order;customer:{id:string;email:string|null};history:Histo
   binding?:{providerOrderId?:string;paymentCheckOutcome?:string;lastPaymentCheck?:string;nextPaymentCheck?:string};attempts:Attempt[];
   refund?:{status:string;amount:number;paymentId:string;providerRefundId?:string;createdAt:string;updatedAt:string;lastFailureAt?:string}}};
 const label=(value:string)=>value.replace(/_/g,' ');
-const time=(value?:string)=>value ? new Date(value).toLocaleString() : 'Not recorded';
+const time=(value?:string)=>value ? formatDateTime(value) : 'Not recorded';
 const shortTime=(value?:string)=>{
-  if (!value) return '';
-  const d=new Date(value);
-  return `${d.toLocaleDateString(undefined,{month:'short',day:'numeric'})}, ${d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}`;
+  return value ? formatShortDateTime(value) : '';
 };
 const shortId=(id:string)=>id.length>18 ? `${id.slice(0,8)}…${id.slice(-6)}` : id;
 const initials=(name:string)=>name.trim().split(/\s+/).slice(0,2).map(part=>part[0]?.toUpperCase()??'').join('') || 'C';
@@ -677,7 +676,7 @@ export function AdminOrdersPage() {
         <label className="au-actions" style={{ gap: '6px' }}>
           <span className="au-muted" style={{ fontSize: 'var(--text-xs)' }}>From</span>
           <input
-            aria-label="From date (UTC)"
+            aria-label="From date (India time)"
             type="date"
             value={from}
             onChange={e => {
@@ -689,7 +688,7 @@ export function AdminOrdersPage() {
         <label className="au-actions" style={{ gap: '6px' }}>
           <span className="au-muted" style={{ fontSize: 'var(--text-xs)' }}>To</span>
           <input
-            aria-label="To date (UTC)"
+            aria-label="To date (India time)"
             type="date"
             value={to}
             onChange={e => {
