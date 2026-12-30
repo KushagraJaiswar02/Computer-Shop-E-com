@@ -6,7 +6,9 @@ import { normalizedEmailPattern } from '../auth/validation.js';
 export async function connectDatabase(uri: string) {
   mongoose.set('runValidators', true);
   await mongoose.connect(uri, { readPreference: 'primary', readConcern: { level: 'majority' },
-    writeConcern: { w: 'majority', journal: true, wtimeoutMS: 5000 }, serverSelectionTimeoutMS: 5000, autoIndex: false, autoCreate: false });
+    writeConcern: { w: 'majority', journal: true, wtimeoutMS: 5000 }, serverSelectionTimeoutMS: 5000, maxPoolSize: 20, connectTimeoutMS: 10000,
+    // A hung connection must not hold a visitor's request open for minutes.
+    socketTimeoutMS: 45000, autoIndex: false, autoCreate: false });
   try {
     const db = mongoose.connection.db!;
     const validator = { $jsonSchema: {

@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { promisify } from 'node:util';
 import { test } from 'node:test';
 import argon2 from 'argon2';
+import express from 'express';
 import session from 'express-session';
 import { readEnvironment } from '../dist/config/env.js';
+import { parseTrustedProxies } from '../dist/config/proxy.js';
 import { sessionOptions } from '../dist/config/session.js';
 import { User } from '../dist/models/User.js';
 
@@ -119,23 +120,55 @@ test('session defaults and production cookie restrictions', async () => {
   assert.deepEqual(prod.cookie, { httpOnly: true, secure: true, path: '/', sameSite: 'lax', maxAge: 900000 });
 });
 
-test('an unavailable database prevents startup and keeps credentials out of logs', async () => {
+test('an unavailable database keeps the port open, reports not ready, and keeps credentials out of logs', async () => {
   const unavailable = createServer(socket => socket.destroy());
   await new Promise(resolve => unavailable.listen(0, '127.0.0.1', resolve));
+  const spare = createServer(); await new Promise(resolve => spare.listen(0, '127.0.0.1', resolve));
+  const port = spare.address().port; await new Promise(resolve => spare.close(resolve));
+  const credentials = randomBytes(16).toString('hex');
+  const uri = `mongodb://test:${credentials}@127.0.0.1:${unavailable.address().port}/test`;
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))],
+    { env: { ...process.env, ...source, MONGODB_URI: uri, PORT: String(port) } });
+  let output = ''; child.stdout.on('data', data => { output += data; }); child.stderr.on('data', data => { output += data; });
+  const closed = new Promise(resolve => child.once('exit', resolve));
   try {
-    const credentials = randomBytes(16).toString('hex');
-    const uri = `mongodb://test:${credentials}@127.0.0.1:${unavailable.address().port}/test`;
-    const serverEntry = fileURLToPath(new URL('../dist/server.js', import.meta.url));
-    await assert.rejects(promisify(execFile)(process.execPath, [serverEntry], {
-      env: { ...process.env, ...source, MONGODB_URI: uri, PORT: '3001' }, timeout: 20000,
-    }), err => {
-      assert.equal(err.code, 1);
-      assert.match(err.stderr, /startup failed/i);
-      assert.doesNotMatch(err.stdout, /listening/i);
-      assert(!err.stderr.includes(credentials) && !err.stderr.includes(source.SESSION_SECRET));
-      return true;
-    });
+    for (let i = 0; i < 100 && !output.includes('startup_failed'); i++) await new Promise(resolve => setTimeout(resolve, 200));
+    assert.match(output, /startup_failed/);
+    assert.equal(child.exitCode, null, 'the process keeps retrying instead of exiting');
+    const response = await fetch(`http://127.0.0.1:${port}/api/health`);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).status, 'starting');
+    assert(!output.includes(credentials) && !output.includes(source.SESSION_SECRET));
+    assert.doesNotMatch(output, /API listening/);
   } finally {
+    child.kill(); await closed;
     await new Promise(resolve => unavailable.close(resolve));
   }
+});
+
+test('trusted proxies find the visitor and ignore addresses the visitor adds', async t => {
+  const app = express(); app.set('trust proxy', parseTrustedProxies('private,cloudflare'));
+  app.get('/', (req, res) => res.send(req.ip));
+  const server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const seen = async forwarded => (await fetch(`http://127.0.0.1:${server.address().port}`, { headers: { 'X-Forwarded-For': forwarded } })).text();
+  // Browser -> Cloudflare -> host load balancer -> app
+  assert.equal(await seen('203.0.113.7, 172.68.1.1, 10.1.2.3'), '203.0.113.7');
+  assert.equal(await seen('203.0.113.7, 172.68.1.1'), '203.0.113.7');
+  assert.equal(await seen('203.0.113.7'), '203.0.113.7');
+  assert.equal(await seen('2401:4900::5, 2400:cb00:1::1'), '2401:4900::5');
+  assert.equal(await seen('1.2.3.4, 203.0.113.7, 172.68.1.1'), '203.0.113.7', 'spoofed entry is ignored');
+  assert.equal(await seen('1.2.3.4, 2a06:98c0:3600::103, 172.68.1.1'), '2a06:98c0:3600::103', 'a Cloudflare Worker cannot vouch for an address');
+  for (const bad of ['true', '1', '0.0.0.0/0', '10.0.0.0/33', '10.0.0.1/8/8', 'everyone', '']) assert.equal(parseTrustedProxies(bad), null, bad);
+});
+
+test('mail settings are complete or rejected, and codes are never logged in production', () => {
+  const mail = { MAIL_PROVIDER: 'smtp', MAIL_FROM: 'Shop <orders@shop.example.test>', SMTP_HOST: 'smtp.example.test', SMTP_USER: 'u', SMTP_PASSWORD: 'p' };
+  assert.deepEqual(readEnvironment({ ...source, ...mail, ADMIN_NOTIFICATION_EMAILS: 'A@example.test, b@example.test,' }).ADMIN_NOTIFICATION_EMAILS, ['a@example.test', 'b@example.test']);
+  for (const key of ['MAIL_FROM', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD'])
+    assert.throws(() => readEnvironment({ ...source, ...mail, [key]: ' ' }), { message: 'Invalid server environment: ' + key });
+  assert.throws(() => readEnvironment({ ...source, MAIL_PROVIDER: 'resend', MAIL_FROM: 'a@example.test' }), /RESEND_API_KEY/);
+  assert.throws(() => readEnvironment({ ...source, ADMIN_NOTIFICATION_EMAILS: 'not-an-address' }), /ADMIN_NOTIFICATION_EMAILS/);
+  assert.throws(() => readEnvironment({ ...source, NODE_ENV: 'production', FRONTEND_ORIGINS: 'https://shop.example.test',
+    MONGODB_URI: 'mongodb://127.0.0.1/shop?directConnection=true', MAIL_PROVIDER: 'log' }), { message: 'Invalid server environment: MAIL_PROVIDER' });
 });

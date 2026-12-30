@@ -1,5 +1,7 @@
 # Single-Host Production Deployment Guide
 
+For the pre-launch checklist, GitHub settings and the 502 investigation, see [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md).
+
 This guide covers deploying **ComputerShop** on a single server using:
 - **Frontend**: React + Vite static production bundle (`dist/`)
 - **Backend**: Node.js + Express API (`server/dist/`) bound to `127.0.0.1:3001`
@@ -100,15 +102,21 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `SESSION_SECRET` | Yes | 64-character hex string used to sign session cookies. |
 | `SESSION_MAX_AGE_SECONDS` | No (default `28800`) | Session lifetime in seconds (8 hours by default). |
 | `SESSION_SAME_SITE` | No (default `lax`) | Session cookie `SameSite` policy (`lax`). |
-| `TRUST_PROXY` | Yes behind Caddy | Set to `127.0.0.1` so Express trusts `X-Forwarded-For` / `X-Forwarded-Proto` from local Caddy only. |
-| `RAZORPAY_MODE` | Optional group | If configuring Razorpay, all 4 Razorpay vars must be set together (`test` currently enforced). |
-| `RAZORPAY_KEY_ID` | Optional group | Razorpay key ID (`rzp_test_...`). |
+| `TRUST_PROXY` | Yes behind Caddy | Set to `127.0.0.1`. Accepts addresses, CIDR ranges and the names `private` and `cloudflare`, never a hop count. If Cloudflare proxies the domain in front of Caddy, use `127.0.0.1,cloudflare` and make Caddy trust Cloudflare as well. On Render the default is `private,cloudflare`. |
+| `MAIL_PROVIDER` | Yes to take orders | `smtp` or `resend`. Without it customers cannot confirm their address, and unconfirmed customers cannot order. |
+| `MAIL_FROM` | With mail | Sender, for example `Shridhi Computech <orders@shop.example.com>`. |
+| `MAIL_REPLY_TO` | No | Where customer replies go. |
+| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` | With `smtp` | `SMTP_PORT` defaults to 587. |
+| `RESEND_API_KEY` | With `resend` | Sends over HTTPS, for hosts that block SMTP. |
+| `ADMIN_NOTIFICATION_EMAILS` | Recommended | Comma-separated staff addresses for new paid orders, enquiries and admin security notices. |
+| `RAZORPAY_MODE` | To take payments | `test` or `live`. All four Razorpay values are set together. |
+| `RAZORPAY_KEY_ID` | Optional group | Razorpay key ID. Its prefix must match the mode. |
 | `RAZORPAY_KEY_SECRET` | Optional group | Razorpay key secret. |
 | `RAZORPAY_WEBHOOK_SECRET` | Optional group | Distinct webhook signing secret. |
 
 > **Important:**
 > - Do **not** set `DEBUG`, `NODE_DEBUG`, `MONGODB_LOG_COMMAND`, `MONGODB_LOG_ALL`, or `NODE_TLS_REJECT_UNAUTHORIZED=0` in production — `server/src/config/env.ts` rejects startup if any of these are set.
-> - **Razorpay limitation:** `server/src/config/env.ts` currently supports **Razorpay Test Mode only** (`RAZORPAY_MODE=test`, `rzp_test_...`) and rejects live keys (`rzp_live_...`). Without all four `RAZORPAY_*` variables, production checkout is refused.
+> - **Live payments** need `RAZORPAY_MODE=live`, live keys, and a database that has never held test payments. The server refuses to start if the two are mixed. Without the four `RAZORPAY_*` values, production checkout is refused.
 
 ---
 
@@ -156,6 +164,12 @@ Sign in as the new administrator straight away. In production the admin area sta
 
 ```bash
 ADMIN_EMAIL="admin@shop.example.com" ADMIN_CONFIRM_DATABASE=compshop pnpm --filter @compshop/server reset:admin-mfa
+```
+
+For a lost administrator password, use **Administrator recovery** on the website (it needs the emailed code and the authenticator or a recovery code), or on the server:
+
+```bash
+ADMIN_EMAIL="admin@shop.example.com" ADMIN_CONFIRM_DATABASE=compshop ADMIN_PASSWORD=<new password> pnpm --filter @compshop/server reset:admin-password
 ```
 
 The authenticator secret is encrypted with a key derived from `SESSION_SECRET`. Changing that value means every administrator must be reset and set up again.
@@ -273,6 +287,7 @@ curl -I https://shop.example.com/
 - A server upgraded from the disk-based version must copy old files once: `pnpm --filter @compshop/server build`, then `MEDIA_DIR=<old uploads folder> pnpm --filter @compshop/server migrate:media`. Files already lost from a temporary disk must be uploaded again.
 - Turn on automated backups in MongoDB Atlas (check that your tier includes them) and rehearse a restore into a separate database before taking real orders.
 - Run one always-on instance or more. Payment recovery and refunds are sent by a timer inside the server, so a plan that sleeps when idle (including Render's free plan in `render.yaml`) delays them until the next request.
+- `/api/health/live` says the process has started and is what a host should restart on. `/api/health` also checks the database.
 - Point an uptime monitor at `/api/health` and keep server logs. Unexpected errors are logged with a request ID that is also returned in the `X-Request-ID` header. Review Payment exceptions daily.
 
 ## Backup and restore

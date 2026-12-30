@@ -28,10 +28,20 @@ test('missing group disables the SDK; partial, live and malformed configuration 
     delete source[key];
     assert.throws(() => readEnvironment(source), { message:'Invalid server environment: ' + key });
   }
-  for (const [key,value] of Object.entries({ RAZORPAY_KEY_ID:'rzp_live_123', RAZORPAY_MODE:'live',
+  for (const [key,value] of Object.entries({ RAZORPAY_KEY_ID:'rzp_live_123', RAZORPAY_MODE:'other',
     RAZORPAY_KEY_SECRET:' ', RAZORPAY_WEBHOOK_SECRET:keys.RAZORPAY_KEY_SECRET })) {
     assert.throws(() => readEnvironment({ ...base, ...keys, [key]:value }), { message:'Invalid server environment: ' + key });
   }
+});
+
+test('live keys need live mode in production, and never mix with test keys', () => {
+  const live = { ...base, ...keys, RAZORPAY_MODE:'live', RAZORPAY_KEY_ID:'rzp_live_abc' };
+  const production = { NODE_ENV:'production', FRONTEND_ORIGINS:'https://shop.example.test',
+    MONGODB_URI:'mongodb://127.0.0.1/shop?directConnection=true' };
+  assert.equal(readEnvironment({ ...live, ...production }).RAZORPAY_MODE, 'live');
+  assert.throws(() => readEnvironment(live), { message:'Invalid server environment: RAZORPAY_MODE' });
+  assert.throws(() => readEnvironment({ ...live, ...production, RAZORPAY_KEY_ID:keys.RAZORPAY_KEY_ID }), { message:'Invalid server environment: RAZORPAY_KEY_ID' });
+  assert.throws(() => readEnvironment({ ...live, ...production, RAZORPAY_MODE:'test' }), { message:'Invalid server environment: RAZORPAY_KEY_ID' });
 });
 
 test('creates a provider order only from an owner-scoped pending order with an unexpired hold', async () => {

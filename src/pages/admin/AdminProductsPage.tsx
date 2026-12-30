@@ -1,3 +1,4 @@
+import { formatDate } from '../../lib/utils';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -52,7 +53,6 @@ type Product = {
   shortDescription: string;
   warrantyMonths?: number;
   isFeatured?: boolean;
-  allowBackorder?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -82,7 +82,6 @@ type Form = {
   attributes: SpecRow[];
   warrantyMonths: string;
   isFeatured: boolean;
-  allowBackorder: boolean;
 };
 
 const blank: Form = {
@@ -101,7 +100,6 @@ const blank: Form = {
   attributes: [],
   warrantyMonths: '12',
   isFeatured: false,
-  allowBackorder: false,
 };
 
 const toForm = (p: Product): Form => {
@@ -126,7 +124,6 @@ const toForm = (p: Product): Form => {
     attributes: p.attributes.map(a => ({ name: a.name, value: a.value, group: a.group ?? '' })),
     warrantyMonths: String(p.warrantyMonths ?? 0),
     isFeatured: Boolean(p.isFeatured),
-    allowBackorder: Boolean(p.allowBackorder),
   };
 };
 
@@ -389,6 +386,7 @@ function Editor({
     setError('');
     try {
       const priceMinor = money(form.price);
+      if (priceMinor < 100) throw new Error('The selling price must be at least ₹1.');
       const originalPriceMinor = form.compare.trim() ? money(form.compare) : null;
       if (originalPriceMinor !== null && originalPriceMinor < priceMinor) {
         throw new Error('Compare-at price must be greater than or equal to the selling price.');
@@ -434,7 +432,6 @@ function Editor({
         attributes,
         warrantyMonths: warrantyNum,
         isFeatured: form.isFeatured,
-        allowBackorder: form.allowBackorder,
       };
 
       if (product) {
@@ -455,7 +452,6 @@ function Editor({
         if (JSON.stringify(values.attributes) !== JSON.stringify(product.attributes)) patch.attributes = values.attributes;
         if (values.warrantyMonths !== (product.warrantyMonths ?? 0)) patch.warrantyMonths = values.warrantyMonths;
         if (values.isFeatured !== Boolean(product.isFeatured)) patch.isFeatured = values.isFeatured;
-        if (values.allowBackorder !== Boolean(product.allowBackorder)) patch.allowBackorder = values.allowBackorder;
 
         if (!Object.keys(patch).length) {
           onClose();
@@ -895,7 +891,7 @@ function Editor({
           id="inventory"
           step={5}
           title="Inventory & warranty"
-          subtitle="Initial stock level, backorder rules, and manufacturer warranty"
+          subtitle="Starting stock and manufacturer warranty"
           open={openSections.inventory}
           onToggle={toggleSection}
           badge={product ? `${product.stock} avail` : `Init ${initialStock}`}
@@ -927,14 +923,6 @@ function Editor({
               />
             </Field>
           </div>
-          <label className="au-actions" style={{ marginTop: '12px', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={form.allowBackorder}
-              onChange={e => set('allowBackorder', e.target.checked)}
-            />
-            <span>Allow backorders when available stock reaches zero</span>
-          </label>
         </CollapsibleSection>
 
         {/* 6. Publishing & Summary */}
@@ -1326,7 +1314,7 @@ export function AdminProductsPage() {
                         </StatusBadge>
                       </td>
                       <td data-label="Created" className="au-muted">
-                        {new Date(p.createdAt).toLocaleDateString()}
+                        {formatDate(p.createdAt)}
                       </td>
                       <td data-label="Actions">
                         <div className="au-actions">

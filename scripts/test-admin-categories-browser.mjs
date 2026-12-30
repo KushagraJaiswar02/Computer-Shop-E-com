@@ -47,7 +47,7 @@ test('admin category changes persist and referenced categories cannot be deleted
   await go('/admin/announcement');
   await page.getByText('Shown at the top of every shop page.',{exact:false}).waitFor();
   await go('/contact');
-  await page.getByText('Retailer support contact details are not configured.',{exact:false}).waitFor();
+  await page.getByRole('heading',{name:'Contact Shridhi Computech'}).waitFor();
   assert.equal(await page.getByRole('textbox',{name:'Email',exact:true}).count(),0);
   const footer=page.getByRole('contentinfo');
   await footer.getByRole('link',{name:'Order history',exact:true}).waitFor();

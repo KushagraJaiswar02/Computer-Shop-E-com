@@ -48,7 +48,7 @@ test('public catalogue through Chromium, Vite, Express and MongoDB', async t => 
   assert.equal(new URL(page.url()).searchParams.get('page'), '2');
   assert.equal(await items.count(), 1);
   await page.goBack();
-  await items.first().waitFor();
+  await items.filter({hasText:'Hardware 24'}).waitFor();
   assert.match(await items.first().innerText(), /Hardware 24/);
 
   await go('/product/hardware-0');

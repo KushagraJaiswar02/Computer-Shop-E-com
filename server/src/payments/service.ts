@@ -3,7 +3,7 @@ import { MongoServerError, type ClientSession, type Db } from 'mongodb';
 import { ApiError } from '../auth/service.js';
 import type { Orders } from '../orders/service.js';
 import { ProviderError, type createRazorpayService, type PaymentEvent, type RefundEvent } from './razorpay.js';
-import type { Attempt, Binding, ExternalRefund, Refund } from './records.js';
+import type { Attempt, Binding, ExternalRefund, Provider, Refund } from './records.js';
 import { customerPaymentSummary, liveExternalRefunds, queueLateRefund, queueRefund, refundTotal, validateRefundEligibility } from './records.js';
 import type { Order } from '../orders/model.js';
 
@@ -22,13 +22,14 @@ export class Payments {
   private receipts;
   private refunds;
   private external;
-  constructor(private db:Db, private orders:Orders, private gateway:Gateway, private key:string) {
+  constructor(private db:Db, private orders:Orders, private gateway:Gateway, private key:string, readonly mode:'test'|'live' = 'test') {
     this.bindings = db.collection<Binding>('razorpayOrders');
     this.attempts = db.collection<Attempt>('razorpayPayments');
     this.receipts = db.collection<Receipt>('razorpayEvents');
     this.refunds = db.collection<Refund>('razorpayRefunds');
     this.external = db.collection<ExternalRefund>('razorpayExternalRefunds');
   }
+  private get provider() { return ('razorpay-' + this.mode) as Provider; }
   private transaction<T>(run:(session:ClientSession)=>Promise<T>) {
     return this.db.client.withSession(session=>session.withTransaction(()=>run(session), {
       readPreference:'primary',readConcern:{level:'snapshot'},writeConcern:{w:'majority',journal:true},timeoutMS:10000,
@@ -54,7 +55,7 @@ export class Payments {
         return {row:existing,acquired:false};
       }
       const now = new Date();
-      const fresh:Binding = {_id:id,customerId:owner,provider:'razorpay-test',amountMinor:order.totalMinor,currency:'INR',
+      const fresh:Binding = {_id:id,customerId:owner,provider:this.provider,amountMinor:order.totalMinor,currency:'INR',
         launchId:randomUUID(),operationId,createdAt:now,updatedAt:now,
         leaseUntil:new Date(+now+30000),nextPaymentCheck:new Date(+now+30000)};
       await this.bindings.insertOne(fresh,{session});
@@ -443,7 +444,7 @@ export class Payments {
     const externalRefunds=await this.external.find({orderId:id}).sort({createdAt:-1}).limit(100).toArray();
     const capture=attempts.find(p=>p.providerStatus==='captured');
     const status=(capture ?? attempts[0])?.status ?? 'pending';
-    return {provider:'razorpay-test',binding,attempts,refund,externalRefunds,status,
+    return {provider:this.provider,binding,attempts,refund,externalRefunds,status,
       refundStatus:refund?.status ?? (await customerPaymentSummary(this.db,id,true)).refundStatus};
   }
 }

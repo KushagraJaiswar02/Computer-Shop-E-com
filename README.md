@@ -76,6 +76,7 @@ Open [http://localhost:5173](http://localhost:5173). Vite proxies `/api` request
 | `pnpm --filter @compshop/server build` | Compile the API. |
 | `pnpm --filter @compshop/server typecheck` | Type-check the API without emitting files. |
 | `pnpm --filter @compshop/server test` | Build the API and run its Node test suite. |
+| `pnpm test:browser` | Build everything and run the browser tests against the built site. |
 | `pnpm check:demo` | Check the demo data and configuration. |
 
 Database integration tests need `MONGODB_TEST_PORT` set to the primary port of a disposable local replica set. Browser tests also need `CHROMIUM_PATH`. See the [backend guide](server/README.md) and the [deployment guide](docs/DEPLOYMENT.md) for the full verification setup.
@@ -107,4 +108,5 @@ render.yaml          Render service definition
 - [Backend setup and API notes](server/README.md)
 - [Razorpay Test Mode setup](server/RAZORPAY.md)
 - [Single-host production deployment](docs/DEPLOYMENT.md)
+- [Release checklist, GitHub settings and 502 investigation](docs/RELEASE-CHECKLIST.md)
 - [Production readiness notes](docs/production-readiness.md)

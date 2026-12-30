@@ -18,6 +18,7 @@ import { EnquiryPage } from './pages/EnquiryPage';
 import { AboutPage } from './pages/AboutPage';
 import { ContactPage } from './pages/ContactPage';
 import { PoliciesPage } from './pages/PoliciesPage';
+import { VerifyEmailPage, ForgotPasswordPage, AdminRecoveryPage } from './features/account/RecoveryScreens';
 import { AccountPage } from './pages/AccountPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -89,7 +90,10 @@ export const App: React.FC = () => {
               <Route path="policies" element={<PoliciesPage />} />
               <Route path="login" element={<ResponsivePage screen="login" desktop={<LoginPage />} />} />
               <Route path="register" element={<ResponsivePage screen="register" desktop={<RegisterPage />} />} />
+              <Route path="forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="admin-recovery" element={<AdminRecoveryPage />} />
               <Route element={<ProtectedAccountRoute />}>
+                <Route path="verify-email" element={<VerifyEmailPage />} />
                 <Route path="checkout" element={<CheckoutPage />} />
                 <Route path="order-confirmation/:orderId" element={<AccountOrderDetail />} />
                 <Route path="account" element={<ResponsivePage screen="account" desktop={<AccountPage />} />}>

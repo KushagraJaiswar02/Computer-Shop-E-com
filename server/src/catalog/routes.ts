@@ -1,14 +1,24 @@
 import { Router, type RequestHandler } from 'express';
+import type { QueryCache } from './guard.js';
 import { ApiError } from '../auth/service.js';
 import { requireCsrf } from '../auth/security.js';
 import { emptyBody } from '../auth/validation.js';
 import { Catalog } from './service.js';
 import { createBrand, createCategory, createProduct, editBrand, editCategory, editProduct, inventoryHistoryQuery, listing, adminListing, publish, slug, stockAdjustment } from './validation.js';
 
-export function publicCatalog(catalog: Catalog) {
+export function publicCatalog(catalog: Catalog, limit: RequestHandler, cache: QueryCache) {
   const api = Router();
-  api.get('/catalog/facets', async (req,res) => { res.json(await catalog.facets(slug.optional().parse(req.query.category))); });
-  api.get('/products', async (req, res) => { res.json(await catalog.list(listing.parse(req.query))); });
+  api.use(['/catalog', '/products', '/categories', '/brands'], limit);
+  api.get('/catalog/facets', async (req,res) => {
+    const category = slug.optional().parse(req.query.category);
+    res.json(await cache.get('facets:' + (category ?? ''), () => catalog.facets(category)));
+  });
+  api.get('/products', async (req, res) => {
+    const query = listing.parse(req.query);
+    // Text searches cannot use an index, so repeats within a few seconds are answered from memory.
+    // The cart and checkout always read live stock and prices.
+    res.json(await (query.q ? cache.get('list:' + JSON.stringify(Object.entries({ ...query, q: query.q.toLowerCase() }).sort()), () => catalog.list(query)) : catalog.list(query)));
+  });
   api.get('/products/:slug', async (req, res) => {
     emptyBody.parse(req.query);
     res.json({ product: await catalog.product(slug.parse(req.params.slug)) });
@@ -28,11 +38,13 @@ export function publicCatalog(catalog: Catalog) {
   return api;
 }
 
-export function adminCatalog(catalog: Catalog, authenticate: RequestHandler) {
+export function adminCatalog(catalog: Catalog, authenticate: RequestHandler, cache: QueryCache) {
   const api = Router();
   api.use(authenticate, (req, res, next) => {
     if (req.user?.role !== 'admin') throw new ApiError(403, 'Administrator required');
     if (['GET','HEAD'].includes(req.method)) return next();
+    // Staff see their own change in the shop at once.
+    res.once('finish', () => cache.clear());
     return requireCsrf(req, res, next);
   });
   api.get('/products', async (req, res) => { res.json(await catalog.list(adminListing.parse(req.query), true)); });

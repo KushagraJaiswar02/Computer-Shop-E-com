@@ -20,6 +20,8 @@ import { isOperationId, pay, paymentOperation, PaymentVerificationError, type Ch
 
 type Preview = {
   paymentEnabled: boolean;
+  paymentMode?: 'test' | 'live';
+  emailVerified: boolean;
   items: Item[];
   issues: { productId: string; reason: string }[];
   changedPrices: string[];
@@ -273,6 +275,11 @@ function CheckoutForm({ owner }: { owner: string }) {
         review.reload();
         cart.refresh();
         setError(e.message);
+      } else if (e instanceof ApiError && !pending && [400, 403, 429].includes(e.status)) {
+        // A first attempt that was refused created nothing, so there is no order to recover.
+        clearDraft();
+        if (e.status === 403) review.reload();
+        setError(e.message);
       } else if (e instanceof ApiError && e.status === 409) {
         review.reload();
         setError(
@@ -371,7 +378,14 @@ function CheckoutForm({ owner }: { owner: string }) {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
           {/* Left Column: Delivery Information + Payment */}
           <div className="lg:col-span-7 space-y-6">
-            {!malformed && (pending || quote?.canCheckout) && (
+            {!malformed && !pending && quote && !quote.emailVerified && (
+              <section className="space-y-3 rounded-2xl border border-warning/50 bg-warning/10 p-5 text-sm text-warning-ink">
+                <h2 className="text-base font-bold">Confirm your email first</h2>
+                <p>We send order, delivery and refund updates to your email address, so it has to be confirmed before you order. Your cart is saved.</p>
+                <Link to="/verify-email?returnTo=%2Fcheckout" className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 font-bold text-on-primary hover:bg-primary-hover">Confirm email</Link>
+              </section>
+            )}
+            {!malformed && (pending || quote?.canCheckout && quote.emailVerified) && (
               <>
                 <section className="rounded-2xl border border-border/90 bg-surface dark:bg-surface p-5 sm:p-6 shadow-xs">
                   <fieldset disabled={busy || !!pending} className="space-y-4">
@@ -434,7 +448,7 @@ function CheckoutForm({ owner }: { owner: string }) {
                   <div className="rounded-xl border border-primary/30 bg-brand-tint/60 dark:bg-primary/10 p-4 space-y-2 text-xs sm:text-sm text-main dark:text-main">
                     {quote?.paymentEnabled ? (
                       <p className="font-medium">
-                        Pay using <strong>Razorpay Test Mode</strong>.
+                        {quote.paymentMode === 'test' ? <>Pay using <strong>Razorpay Test Mode</strong>. No real money is charged.</> : <>Pay securely with <strong>Razorpay</strong>.</>}
                       </p>
                     ) : (
                       <p className="font-medium">
@@ -524,7 +538,7 @@ function CheckoutForm({ owner }: { owner: string }) {
                   >
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>
-                      {i.productId} · {i.reason === 'insufficient_stock' ? 'Insufficient stock' : 'Unavailable'}
+                      {cart.cart.find((c) => c.product.id === i.productId)?.product.name ?? i.productId} · {i.reason === 'insufficient_stock' ? 'Insufficient stock' : 'Unavailable'}
                     </span>
                   </p>
                 ))}

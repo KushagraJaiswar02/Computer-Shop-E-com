@@ -4,14 +4,17 @@ services:
     runtime: node
     plan: free
     region: singapore
-    autoDeployTrigger: commit
+    # Deploys only after every GitHub check on the commit has passed. See docs/RELEASE-CHECKLIST.md.
+    autoDeployTrigger: checksPass
     buildCommand: >-
       unset NODE_ENV &&
       npx --yes pnpm@11.25.0 install --frozen-lockfile --prod=false &&
       npx --yes pnpm@11.25.0 build &&
       npx --yes pnpm@11.25.0 --filter @compshop/server build
     startCommand: cd server && node dist/server.js
-    healthCheckPath: /api/health
+    # Answers once the app has started. A later database outage must not make Render restart a healthy process.
+    healthCheckPath: /api/health/live
+    maxShutdownDelaySeconds: 30
     envVars:
       - key: NODE_ENV
         value: production
@@ -22,4 +25,13 @@ services:
       - key: MONGODB_URI
         sync: false
       - key: SESSION_SECRET
+        sync: false
+      # Email. Render's free plan blocks SMTP, so use the resend provider there.
+      - key: MAIL_PROVIDER
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: ADMIN_NOTIFICATION_EMAILS
         sync: false

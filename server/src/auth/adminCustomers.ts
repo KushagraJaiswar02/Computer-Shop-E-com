@@ -1,9 +1,10 @@
 import { ObjectId, type Db, type Document } from 'mongodb';
 import { ApiError } from '../auth/service.js';
+import { businessRange } from '../dates.js';
 
 type CustomerQuery={page:number;limit:number;q?:string;status?:'active'|'suspended';from?:string;to?:string;sort:'date-desc'|'date-asc'|'name-asc'|'name-desc'};
 const escape=(value:string)=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-const projection={_id:1,name:1,email:1,role:1,isActive:1,createdAt:1};
+const projection={_id:1,name:1,email:1,role:1,isActive:1,emailVerified:1,createdAt:1};
 const orderJoin:Document[]=[{$lookup:{from:'razorpayPayments',localField:'paymentReference',foreignField:'_id',as:'payment'}},
   {$set:{payment:{$first:'$payment'}}},{$lookup:{from:'razorpayRefunds',localField:'_id',foreignField:'_id',as:'refund'}},{$set:{refund:{$first:'$refund'}}},
   {$lookup:{from:'razorpayExternalRefunds',localField:'_id',foreignField:'orderId',as:'external'}},
@@ -17,17 +18,18 @@ export class AdminCustomers {
   private async customer(id:string) {
     const row=await this.db.collection('users').findOne({_id:new ObjectId(id),role:'customer'},{projection});
     if(!row)throw new ApiError(404,'Customer not found');
-    return {id:String(row._id),name:row.name,email:row.email,role:row.role,isActive:row.isActive,createdAt:row.createdAt};
+    return {id:String(row._id),name:row.name,email:row.email,role:row.role,isActive:row.isActive,emailVerified:row.emailVerified,createdAt:row.createdAt};
   }
   async list(query:CustomerQuery) {
     const match:Document={role:'customer'};
     if(query.status)match.isActive=query.status==='active';
-    if(query.from || query.to)match.createdAt={...(query.from&&{$gte:new Date(query.from+'T00:00:00.000Z')}),...(query.to&&{$lt:new Date(new Date(query.to+'T00:00:00.000Z').getTime()+86400000)})};
+    const created=businessRange(query.from,query.to);
+    if(created)match.createdAt=created;
     if(query.q){const pattern=new RegExp(escape(query.q),'i');match.$or=[{name:pattern},{email:pattern},...(ObjectId.isValid(query.q)&&/^[a-f0-9]{24}$/i.test(query.q)?[{_id:new ObjectId(query.q)}]:[])];}
     const sort:Document=query.sort==='date-asc'?{createdAt:1,_id:1}:query.sort==='name-asc'?{name:1,_id:1}:query.sort==='name-desc'?{name:-1,_id:-1}:{createdAt:-1,_id:-1};
     const [result]=await this.db.collection('users').aggregate([{$match:match},{$sort:sort},{$facet:{items:[{$skip:(query.page-1)*query.limit},{$limit:query.limit},{$project:projection},
       {$lookup:{from:'orders',let:{owner:{$toString:'$_id'}},pipeline:[{$match:{$expr:{$eq:['$customerId','$$owner']}}},{$group:{_id:null,count:{$sum:1},last:{$max:'$createdAt'}}}],as:'stats'}},
-      {$project:{_id:0,id:{$toString:'$_id'},name:1,email:1,role:1,isActive:1,createdAt:1,orderCount:{$ifNull:[{$first:'$stats.count'},0]},mostRecentOrder:{$first:'$stats.last'}}}],count:[{$count:'value'}]}}],{maxTimeMS:5000}).toArray();
+      {$project:{_id:0,id:{$toString:'$_id'},name:1,email:1,role:1,isActive:1,emailVerified:1,createdAt:1,orderCount:{$ifNull:[{$first:'$stats.count'},0]},mostRecentOrder:{$first:'$stats.last'}}}],count:[{$count:'value'}]}}],{maxTimeMS:5000}).toArray();
     return {customers:result.items,total:result.count[0]?.value ?? 0,page:query.page,limit:query.limit};
   }
   async detail(id:string) {

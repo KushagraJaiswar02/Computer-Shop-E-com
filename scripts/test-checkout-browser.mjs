@@ -15,6 +15,7 @@ test('Razorpay window dismissal, failure and lost verification response recover 
   const headers={Origin:origin,'X-CSRF-Token':(await bootstrap.json()).csrfToken};
   const login={email:'payment@example.test',password:randomUUID()};
   await ctx.request.post(origin+'/api/auth/register',{headers,data:{...login,name:'Payment Buyer'}});
+  await connection.db.collection('users').updateOne({email:login.email},{$set:{emailVerified:true}});
   const auth=await ctx.request.post(origin+'/api/auth/login',{headers,data:login});
   headers['X-CSRF-Token']=(await auth.json()).csrfToken;
   await connection.db.collection('products').insertOne({_id:'board',sku:'Board',name:'Board',categoryId:'boards',priceMinor:12345,
@@ -90,6 +91,7 @@ test('online checkout recovery on desktop and mobile',async t=>{
   assert.equal((await api.get(origin+'/api/orders')).status(),401);
   const token=(await bootstrap.json()).csrfToken;
   assert.equal((await post('auth/register',{email,password,name:'Checkout Customer'},token)).status(),201);
+  await connection.db.collection('users').updateOne({email},{$set:{emailVerified:true}});
   const login=await post('auth/login',{email,password},token);
   assert.equal(login.status(),200);
   const csrf=(await login.json()).csrfToken;

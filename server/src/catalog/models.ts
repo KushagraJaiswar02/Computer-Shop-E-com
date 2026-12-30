@@ -31,6 +31,10 @@ export async function prepareCatalog(db: Db) {
   }
   await db.collection('products').createIndex({ sku: 1 }, { unique: true });
   await db.collection('products').createIndex({ published: 1, archived: 1, categoryId: 1, subcategoryId: 1 });
+  // One index per public sort order. Each ends in _id because the listing breaks ties with it.
+  for (const [field, order] of [['isFeatured', -1], ['createdAt', -1], ['priceMinor', 1], ['discountPercent', -1]] as const)
+    await db.collection('products').createIndex({ published: 1, archived: 1, [field]: order, _id: 1 });
+  await db.collection('products').createIndex({ brandId: 1, published: 1, archived: 1 });
   await db.collection('categories').createIndex({ parentId: 1, name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
   await db.collection('brands').createIndex({ name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
   await db.collection('mediaAssets').createIndex({ createdAt: -1, _id: -1 });
@@ -55,7 +59,8 @@ export function publicBrand(b: BrandRow, productCount?: number) {
 }
 
 export function publicProduct(p: ProductRow, names: Map<string,string>) {
-  const stockStatus = p.stock === 0 ? (p.allowBackorder ? 'backorder' : 'out_of_stock') : p.stock < 5 ? 'low_stock' : 'in_stock';
+  // Backorders wait for a business decision. The cart cannot accept them, so the shop must not offer them.
+  const stockStatus = p.stock === 0 ? 'out_of_stock' : p.stock < 5 ? 'low_stock' : 'in_stock';
   return { id: p._id, slug: p._id, name: p.name, sku: p.sku, brandId: p.brandId, brandName: p.brandName,
     categoryId: p.categoryId, categoryName: names.get(p.categoryId), subcategoryId: p.subcategoryId,
     subcategoryName: p.subcategoryId ? names.get(p.subcategoryId) : undefined, series: p.series,

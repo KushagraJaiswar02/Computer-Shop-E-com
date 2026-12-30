@@ -1,5 +1,6 @@
 import { MongoServerError, type Db } from 'mongodb';
 import { ApiError } from '../auth/service.js';
+import { isPayable } from '../catalog/validation.js';
 import { publicProduct, type ProductRow } from '../catalog/models.js';
 import { maxLines, maxQuantity } from './validation.js';
 
@@ -42,7 +43,7 @@ export class Carts {
     let subtotalMinor = 0, savingsMinor = 0;
     const items = lines.map(({ productId, quantity, observedPriceMinor }) => {
       const p = products.get(productId);
-      const issue = !p ? 'unavailable' : p.stock < quantity ? 'insufficient_stock' : null;
+      const issue = !p || !isPayable(p.priceMinor) ? 'unavailable' : p.stock < quantity ? 'insufficient_stock' : null;
       const lineTotalMinor = p && !issue ? p.priceMinor * quantity : 0;
       subtotalMinor += lineTotalMinor;
       if (p && !issue) savingsMinor += Math.max(0, (p.originalPriceMinor ?? p.priceMinor) - p.priceMinor) * quantity;
@@ -57,7 +58,7 @@ export class Carts {
       const [cart, p] = await Promise.all([this.carts.findOne({ _id: owner }),
         this.products.findOne({ _id: productId, published: true, archived: false }, { projection: { stock: 1, priceMinor: 1 } })]);
       if(expectedRevision!==undefined && (cart?.revision ?? 0)!==expectedRevision) throw new ApiError(409,'Cart changed. Refresh your cart before trying again.');
-      if (!p) throw new ApiError(409, 'This product is unavailable.');
+      if (!p || !isPayable(p.priceMinor)) throw new ApiError(409, 'This product is unavailable.');
       const lines = cart?.lines ?? [];
       const index = lines.findIndex(line => line.productId === productId);
       if (!increment && index < 0) throw new ApiError(404, 'Item is no longer in the cart.');

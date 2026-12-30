@@ -12,6 +12,10 @@ const image = z.string().max(2048).refine(value => {
 const nonEmpty = (value: object) => Object.keys(value).length > 0;
 export const maxStock = 1_000_000;
 const money = z.int().min(0).max(10_000_000_000);
+/** One rupee, the smallest amount Razorpay accepts. A lower price would create orders nobody can pay. */
+export const minPriceMinor = 100;
+export const isPayable = (priceMinor: unknown) => Number.isSafeInteger(priceMinor) && (priceMinor as number) >= minPriceMinor;
+const price = money.min(minPriceMinor);
 
 export const mediaItem = z.strictObject({
   url: image,
@@ -53,7 +57,7 @@ export const editCategory = z.strictObject({
 const productFields = z.strictObject({
   name, sku: z.string().trim().min(1).max(80).toUpperCase(), brandId: slug, brandName: name,
   categoryId: slug, subcategoryId: slug.nullable(), series: name.nullable(),
-  priceMinor: money, originalPriceMinor: money.nullable(),
+  priceMinor: price, originalPriceMinor: price.nullable(),
   shortDescription: z.string().trim().max(2000), description,
   images: z.array(image).max(12),
   media: z.array(mediaItem).max(12).optional(),
@@ -62,7 +66,7 @@ const productFields = z.strictObject({
 });
 export const createProduct = productFields.extend({
   slug, subcategoryId: slug.nullable().default(null), series: name.nullable().default(null),
-  originalPriceMinor: money.nullable().default(null), shortDescription: productFields.shape.shortDescription.default(''),
+  originalPriceMinor: price.nullable().default(null), shortDescription: productFields.shape.shortDescription.default(''),
   description: description.default(''), images: productFields.shape.images.default([]),
   attributes: productFields.shape.attributes.default([]), warrantyMonths: productFields.shape.warrantyMonths.default(0),
   isFeatured: z.boolean().default(false), allowBackorder: z.boolean().default(false),
@@ -82,7 +86,8 @@ const rupees = z.string().regex(/^\d{1,9}(?:\.\d{1,2})?$/).transform(value => {
 }).pipe(money);
 const listingFields = {
   page: pageNumber.default(1), limit: pageNumber.pipe(z.number().max(100)).default(24),
-  q: z.string().trim().min(1).max(100).optional(), category: slug.optional(), subcategory: slug.optional(),
+  q: z.string().max(200).transform(value => value.normalize('NFKC').replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim())
+    .pipe(z.string().min(1).max(100)).optional(), category: slug.optional(), subcategory: slug.optional(),
   brand: z.string().max(512).transform(value => value.split(',')).pipe(z.array(slug).min(1).max(16)).optional(),
   sort: z.enum(['featured','price-asc','price-desc','newest','discount']).default('featured'),
   inStock: z.stringbool({ truthy: ['true'], falsy: ['false'] }).optional(),
@@ -94,7 +99,8 @@ const listingFields = {
   minPrice: rupees.optional(), maxPrice: rupees.optional(),
 };
 const validPriceRange = (v: { minPrice?: number; maxPrice?: number }) => v.minPrice === undefined || v.maxPrice === undefined || v.minPrice <= v.maxPrice;
-export const listing = z.strictObject(listingFields).refine(validPriceRange);
+// Deep pages make the database walk past everything before them, so public listings stop at 10,000 products.
+export const listing = z.strictObject(listingFields).refine(validPriceRange).refine(v => v.page * v.limit <= 10_000);
 export const adminListing = z.strictObject({ ...listingFields,
   sort: z.enum(['featured','price-asc','price-desc','newest','discount','stock-asc','stock-desc']).default('featured'),
   publication: z.enum(['published','draft','archived']).optional(),

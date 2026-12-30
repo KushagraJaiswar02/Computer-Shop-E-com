@@ -25,6 +25,8 @@ export type Order = Omit<Checkout,'quoteFingerprint'> & {
   receivedAt?: Date; confirmedAt?: Date; processingAt?: Date; dispatchedAt?: Date; cancelledAt?: Date; shippedAt?: Date; deliveredAt?: Date; cashCollectedAt?: Date;
   paymentReference?: string; returnedAt?: Date; returnReason?: 'refused_delivery' | 'customer_return';
   paymentLaunchRevision?: number;
+  // Keyed digest of the buyer's network, used only to limit unpaid reservations.
+  networkTag?: string;
 };
 export async function prepareOrders(db: Db) {
   const money = { bsonType:'number', minimum:0, maximum:Number.MAX_SAFE_INTEGER, multipleOf:1 };
@@ -47,7 +49,7 @@ export async function prepareOrders(db: Db) {
   };
   const validator = { $jsonSchema:{ bsonType:'object', required:Object.keys(properties), additionalProperties:false,
     properties:{ ...properties, receivedAt:date, confirmedAt:date, processingAt:date, dispatchedAt:date, cancelledAt:date, shippedAt:date, deliveredAt:date,
-      cashCollectedAt:date, paymentReference:string, paymentLaunchRevision:{bsonType:'number',minimum:1,multipleOf:1},
+      cashCollectedAt:date, paymentReference:string, networkTag:string, paymentLaunchRevision:{bsonType:'number',minimum:1,multipleOf:1},
       returnedAt:date, returnReason:{ enum:['refused_delivery','customer_return'] } } } };
   try { await db.createCollection('orders',{ validator }); }
   catch(error) {
@@ -58,6 +60,7 @@ export async function prepareOrders(db: Db) {
   await rows.createIndex({ customerId: 1, checkoutRequestId: 1 }, { unique: true });
   await rows.createIndex({ customerId: 1 }, { unique: true, partialFilterExpression: { status: 'awaiting_payment' } });
   await rows.createIndex({ 'reservation.expiresAt': 1, _id: 1 }, { partialFilterExpression: { status: 'awaiting_payment' } });
+  await rows.createIndex({ networkTag: 1 }, { partialFilterExpression: { status: 'awaiting_payment' } });
   await rows.createIndex({ customerId: 1, createdAt: -1, _id: -1 });
   await rows.createIndex({ createdAt: -1, _id: -1 });
   await rows.createIndex({ paymentReference: 1 }, { unique: true, sparse: true });

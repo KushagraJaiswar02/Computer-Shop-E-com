@@ -25,10 +25,16 @@ function publicUser(user: Account) {
 export type PublicUser = ReturnType<typeof publicUser>;
 
 let activeHashes = 0;
-async function withHashCapacity<T>(operation: () => Promise<T>): Promise<T> {
+export async function withHashCapacity<T>(operation: () => Promise<T>): Promise<T> {
   if (activeHashes >= 2) throw new ApiError(503, 'Password service busy');
   activeHashes++;
-  try { return await operation(); } finally { activeHashes--; }
+  try { return await operation(); }
+  catch (error) {
+    // Argon2 could not get its 64 MiB. Nothing was checked or changed, so ask the person to try again.
+    if (!(error instanceof Error && error.message === 'Memory allocation error')) throw error;
+    console.error(JSON.stringify({ event: 'password_memory_unavailable', rssMb: Math.round(process.memoryUsage().rss / 1048576) }));
+    throw new ApiError(503, 'Password service busy');
+  } finally { activeHashes--; }
 }
 
 function verifyPassword(hash: string, password: string) {
@@ -110,4 +116,25 @@ export async function changePassword(identity: Identity, current: string, next: 
     { $set: { passwordHash } },
   );
   if (result.modifiedCount !== 1) throw new ApiError(401, 'Authentication required');
+}
+
+export async function confirmEmail(identity: Identity, secret: string) {
+  const account = await currentAccount(identity, secret);
+  if (!account) throw new ApiError(401, 'Authentication required');
+  const updated = await User.findOneAndUpdate({ _id: account._id, email: account.email, isActive: true, securityVersion: account.securityVersion },
+    { $set: { emailVerified: true } }, { returnDocument: 'after' });
+  if (!updated) throw new ApiError(401, 'Authentication required');
+  return publicUser(updated);
+}
+
+export async function activeAccount(email: string, role: 'customer' | 'admin') {
+  const account = await User.findOne({ email, role, isActive: true });
+  return account && { id: account.id as string, name: account.name, email: account.email };
+}
+
+/** Call only after the caller has proved control of the address. The new version ends every session. */
+export async function replacePassword(userId: string, passwordHash: string) {
+  const result = await User.updateOne({ _id: userId, isActive: true },
+    { $set: { passwordHash, emailVerified: true, securityVersion: randomBytes(32).toString('hex') } });
+  return result.matchedCount === 1;
 }

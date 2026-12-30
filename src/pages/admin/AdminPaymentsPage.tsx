@@ -1,3 +1,4 @@
+import { formatDateTime } from '../../lib/utils';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
@@ -104,7 +105,7 @@ type Exception = {
   lastError?: string;
 };
 
-const fmt = (value?: string) => (value ? new Date(value).toLocaleString() : 'Not recorded');
+const fmt = (value?: string) => (value ? formatDateTime(value) : 'Not recorded');
 const label = (value: string) => value.replace(/_/g, ' ');
 const paymentTone = (state: string): StatusTone => {
   if (['paid', 'processed', 'captured'].includes(state)) return 'success';
@@ -256,7 +257,7 @@ function PaymentDetail({ id, close }: { id: string; close: () => void }) {
                     {event.event.refundId ?? 'Not recorded'} · Occurred{' '}
                     {event.event.occurredAtSeconds === undefined
                       ? 'Not recorded'
-                      : new Date(event.event.occurredAtSeconds * 1000).toLocaleString()}{' '}
+                      : formatDateTime(event.event.occurredAtSeconds * 1000)}{' '}
                     · Received {fmt(event.createdAt)} · Attempts {event.tries}
                   </p>
                 </div>
@@ -320,13 +321,13 @@ function Filters({
         <span className="au-muted" style={{ fontSize: 'var(--text-xs)' }}>
           From
         </span>
-        <input aria-label="From date (UTC)" type="date" value={from} onChange={e => setFrom(e.target.value)} />
+        <input aria-label="From date (India time)" type="date" value={from} onChange={e => setFrom(e.target.value)} />
       </label>
       <label className="au-actions" style={{ gap: '6px' }}>
         <span className="au-muted" style={{ fontSize: 'var(--text-xs)' }}>
           To
         </span>
-        <input aria-label="To date (UTC)" type="date" value={to} onChange={e => setTo(e.target.value)} />
+        <input aria-label="To date (India time)" type="date" value={to} onChange={e => setTo(e.target.value)} />
       </label>
       <select aria-label="Sort records" value={sort} onChange={e => setSort(e.target.value)}>
         <option value="date-desc">Newest first</option>

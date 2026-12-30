@@ -1,33 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { createServer } from 'node:http';
-import { once } from 'node:events';
 import { test } from 'node:test';
-import { createServer as createVite } from 'vite';
+import { storeBrowser } from './store-browser.mjs';
 import { liveDatabase } from '../server/test/live-database.mjs';
 import { createApp } from '../server/dist/app.js';
 import { User } from '../server/dist/models/User.js';
 
 test('storefront authentication through Chromium, Vite, Express and MongoDB', async t => {
-  const { chromium } = await import('playwright-core');
-  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
-  t.after(() => browser.close());
-  const { env, connection } = await liveDatabase(t);
-  const api = createServer();
-  api.listen(0, '127.0.0.1');
-  await once(api, 'listening');
-  t.after(() => new Promise(resolve => api.close(resolve)));
-  const vite = await createVite({ server: { host: '127.0.0.1', port: 0,
-    proxy: { '/api': 'http://127.0.0.1:' + api.address().port } }, logLevel: 'error' });
-  await vite.listen();
-  t.after(() => vite.close());
-  const origin = 'http://127.0.0.1:' + vite.httpServer.address().port;
-  api.on('request', await createApp({ ...env, NODE_ENV: 'development', FRONTEND_ORIGINS: [origin] }, connection));
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 } });
-  const page = await ctx.newPage();
-  page.setDefaultTimeout(12000);
-  await ctx.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-  const go = path => page.goto(origin + path, { waitUntil:'domcontentloaded' });
+  const { origin, ctx, connection, page, go } = await storeBrowser(t);
   const heading = name => page.getByRole('heading', { name, exact:true }).waitFor();
   const email = 'browser@example.test', password = randomBytes(20).toString('hex'), next = randomBytes(20).toString('hex');
   const login = async (secret = password) => {
@@ -69,7 +49,7 @@ test('storefront authentication through Chromium, Vite, Express and MongoDB', as
   });
   await step('registration requires separate login and reports duplicate email', async () => {
     await register();
-    await page.getByText('Account created. Sign in to continue.').waitFor();
+    await page.getByText('Account created. Sign in, then enter the code we emailed you.').waitFor();
     assert.equal((await ctx.request.get(origin+'/api/auth/me')).status(),401);
     await register();
     await page.getByText('Unable to register this account').waitFor();

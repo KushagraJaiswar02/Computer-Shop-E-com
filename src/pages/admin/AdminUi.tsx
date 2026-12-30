@@ -493,13 +493,13 @@ const tips: Record<string, string[]> = {
   products: ['Search by product name, brand or your stock code (SKU).', 'Use the stock filter to find items that need ordering.', 'Archive removes a product from the shop.', 'New products can be created as drafts or published.'],
   archive: ['Archived products are hidden from the shop.', 'Restore puts a product back with its saved details.', 'Restored products remain unpublished.'],
   orders: ['Search by order number or customer name.', 'Open an order to see the delivery address and every item.', 'Use the status filter to find new orders.'],
-  enquiries: ['Search customer names, email addresses or messages.', 'Open enquiries are New or In Review.', 'Open an enquiry to see the message, budget and contact details.'],
+  enquiries: ['Search customer names, email addresses or messages.', 'Open enquiries are everything not yet Resolved.', 'Open an enquiry to see the message, the product and the contact details, and to keep a private note.'],
   storefront: ['Choose the part of the homepage you want to change in the sidebar.', 'Drag a section by its six-dot handle to change the homepage order; the arrow buttons work too.', 'Review your edits, then save them to publish to the shop.', 'Banner previews help you check the headline and image.'],
-  history: ['Each change records who made it and when.', 'Filter by event type, actor ID, entity ID or UTC date range.', 'History includes events recorded in the shop database.'],
+  history: ['Each change records who made it and when.', 'Filter by event type, actor ID, entity ID or date range.', 'History includes events recorded in the shop database.'],
   settings: ['Shop content is edited from the Homepage, Banners and Products pages.'],
   categories: ['Categories group similar products.', 'Subcategories are shown under their parent category.', 'Add, edit or remove categories directly from this view.'],
   brands: ['Each brand has its own product series.', 'Use this directory to check the available brands.', 'Brand and series editing is coming in a future phase.'],
-  dashboard: ['Start with the four top KPIs and Products requiring attention.', 'Use the time range selector to inspect order & payment analytics.', 'Financial totals are based on matched payment and refund records.', 'Press / to search orders from anywhere.'],
+  dashboard: ['Start with the four top KPIs and Products requiring attention.', 'Sales show paid orders by the day they were placed, in India time.', 'Financial totals are based on matched payment and refund records.', 'Press / to search orders from anywhere.'],
 };
 
 export const AdminHelp: React.FC = () => {

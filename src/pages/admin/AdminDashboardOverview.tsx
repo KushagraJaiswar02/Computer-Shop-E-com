@@ -1,17 +1,17 @@
-import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Boxes,
   CircleDollarSign,
   Home,
+  MessageSquare,
   PackagePlus,
   RefreshCw,
   ShoppingBag,
   Users,
 } from 'lucide-react';
 import { useLoad } from '../../features/checkout/Orders';
-import { formatPrice } from '../../lib/utils';
+import { formatDate, formatDateTime, formatPrice } from '../../lib/utils';
 import {
   AdminButton,
   KpiCard,
@@ -22,21 +22,18 @@ import {
   type StatusTone,
 } from './AdminUi';
 
+type SalesDay = { date: string; orders: number; amount: number };
 type OverviewData = {
   customers: Record<string, number>;
   products: Record<string, number>;
   orders: Record<string, number>;
   payments: Record<string, number>;
   refunds: Record<string, number>;
-  recent: { _id: string; status: string; paymentStatus: string; createdAt: string }[];
-};
-
-type OrderSummary = {
-  id: string;
-  status: string;
-  paymentStatus: string;
-  totalMinor: number;
-  createdAt: string;
+  recent: { _id: string; status: string; paymentStatus: string; createdAt: string; totalMinor: number; items?: { name: string; quantity: number }[]; shippingAddress?: { fullName: string } }[];
+  sales: { today: SalesDay; days: SalesDay[] };
+  enquiries: { new: number };
+  topProducts: { id: string; name: string; units: number; amount: number }[];
+  mail?: { enabled: boolean; failed: number; waiting: number };
 };
 
 type StockProduct = {
@@ -56,14 +53,6 @@ type ActivityEvent = {
   at: string;
 };
 
-type RangeKey = '7d' | '30d' | 'all';
-
-function utcDateDaysAgo(days: number): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - days);
-  return d.toISOString().slice(0, 10);
-}
-
 function statusTone(status: string): StatusTone {
   if (['delivered', 'paid', 'cash_collected', 'confirmed'].includes(status)) return 'success';
   if (['processing', 'shipped'].includes(status)) return 'info';
@@ -73,18 +62,8 @@ function statusTone(status: string): StatusTone {
 }
 
 export function AdminDashboardOverview() {
-  const [range, setRange] = useState<RangeKey>('30d');
-
   const { data, error, reload } = useLoad<OverviewData>('/api/admin/overview');
 
-  const ordersQuery = useMemo(() => {
-    const params = new URLSearchParams({ page: '1', limit: '50', sort: 'date-desc' });
-    if (range === '7d') params.set('from', utcDateDaysAgo(7));
-    if (range === '30d') params.set('from', utcDateDaysAgo(30));
-    return `/api/admin/orders?${params}` as const;
-  }, [range]);
-
-  const { data: rangeOrders, error: ordersError } = useLoad<{ orders: OrderSummary[]; total: number }>(ordersQuery);
   const { data: lowStockData } = useLoad<{ products: StockProduct[]; total: number }>('/api/admin/products?stock=low&limit=5&sort=stock-asc');
   const { data: activityData } = useLoad<{ events: ActivityEvent[]; total: number }>('/api/admin/activity?page=1&limit=5');
 
@@ -94,36 +73,14 @@ export function AdminDashboardOverview() {
   const excludedPayments = val(data?.payments, 'excluded');
   const excludedRefunds = val(data?.refunds, 'excluded');
 
-  const analytics = useMemo(() => {
-    const list = rangeOrders?.orders ?? [];
-    const activeOrders = list.filter(o => !['cancelled', 'expired'].includes(o.status));
-    const orderTotalMinor = activeOrders.reduce((sum, o) => sum + (o.totalMinor ?? 0), 0);
-    const counts = new Map<string, number>();
-    for (const o of list) {
-      counts.set(o.status, (counts.get(o.status) ?? 0) + 1);
-    }
-    const maxCount = Math.max(1, ...counts.values());
-    const breakdown = Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([status, count]) => ({
-        status,
-        count,
-        pct: Math.round((count / maxCount) * 100),
-      }));
-    return {
-      totalInRange: rangeOrders?.total ?? 0,
-      sampleSize: list.length,
-      orderTotalMinor,
-      breakdown,
-    };
-  }, [rangeOrders]);
+  const busiest = Math.max(1, ...(data?.sales.days.map(day => day.amount) ?? []));
+  const newEnquiries = data?.enquiries.new ?? 0;
 
   return (
     <div className="au-stack">
       <PageHeading
         title="Dashboard"
-        description="Key store health, order analytics, and items requiring administrative attention."
+        description="Today's sales, orders to fulfil, and anything that needs you."
         action={
           <AdminButton size="sm" onClick={reload}>
             <RefreshCw size={14} /> Refresh
@@ -147,14 +104,21 @@ export function AdminDashboardOverview() {
       ) : (
         data && (
           <>
-            {/* 4 Primary KPIs */}
+            {/* Primary KPIs */}
             <div className="au-kpi-grid">
+              <KpiCard
+                label="Sales today"
+                value={formatPrice(data.sales.today.amount / 100)}
+                hint={`${data.sales.today.orders} paid ${data.sales.today.orders === 1 ? 'order' : 'orders'} today`}
+                icon={<ShoppingBag size={16} />}
+                tone="accent"
+                to="/admin/orders"
+              />
               <KpiCard
                 label="Revenue"
                 value={formatPrice(val(data.payments, 'amount') / 100)}
                 hint={`Refunds processed: ${formatPrice(val(data.refunds, 'amount') / 100)}`}
                 icon={<CircleDollarSign size={16} />}
-                tone="accent"
                 to="/admin/payments"
               />
               <KpiCard
@@ -163,6 +127,14 @@ export function AdminDashboardOverview() {
                 hint={`${val(data.orders, 'fulfilment')} awaiting fulfilment · ${val(data.orders, 'pending')} pending`}
                 icon={<ShoppingBag size={16} />}
                 to="/admin/orders"
+              />
+              <KpiCard
+                label="New enquiries"
+                value={newEnquiries}
+                hint={newEnquiries ? 'Waiting for a reply' : 'Nothing waiting'}
+                icon={<MessageSquare size={16} />}
+                tone={newEnquiries ? 'warning' : 'default'}
+                to="/admin/enquiries?status=New"
               />
               <KpiCard
                 label="Customers"
@@ -180,6 +152,14 @@ export function AdminDashboardOverview() {
                 to="/admin/inventory?stock=low"
               />
             </div>
+
+            {data.mail && (!data.mail.enabled || data.mail.failed > 0) && (
+              <Panel>
+                <p role="alert" className="au-error">{data.mail.enabled
+                  ? `${data.mail.failed} emails could not be delivered in the last 7 days. Check the email provider and the recipient addresses.`
+                  : 'Email is not set up, so customers cannot confirm their address or place orders. Ask the person who runs the server to set the mail settings.'}</p>
+              </Panel>
+            )}
 
             {(excludedPayments > 0 || excludedRefunds > 0) && (
               <Panel>
@@ -200,74 +180,27 @@ export function AdminDashboardOverview() {
             <div className="au-grid-dash">
               {/* Left Column: Analytics & Recent Orders */}
               <div className="au-stack">
-                <Panel
-                  title="Order & revenue analytics"
-                  subtitle={
-                    range === 'all'
-                      ? 'All recorded orders'
-                      : `Orders placed in the last ${range === '7d' ? '7 days' : '30 days'} (UTC)`
-                  }
-                  action={
-                    <div className="au-segmented" role="group" aria-label="Analytics time range">
-                      {(['7d', '30d', 'all'] as const).map(key => (
-                        <button
-                          key={key}
-                          type="button"
-                          className={range === key ? 'active' : ''}
-                          onClick={() => setRange(key)}
-                        >
-                          {key === '7d' ? '7D' : key === '30d' ? '30D' : 'All'}
-                        </button>
-                      ))}
-                    </div>
-                  }
-                >
-                  {ordersError ? (
-                    <p role="alert" className="au-error">{ordersError}</p>
-                  ) : !rangeOrders ? (
-                    <LoadingSkeleton rows={3} label="Loading analytics" />
-                  ) : (
-                    <div className="au-stack" style={{ gap: '16px' }}>
-                      <div className="au-grid-2" style={{ gap: '12px' }}>
-                        <div className="au-preview" style={{ padding: '14px' }}>
-                          <span className="au-muted" style={{ fontSize: 'var(--text-xs)' }}>Orders in range</span>
-                          <div className="au-num" style={{ fontSize: '1.35rem', fontWeight: 700, marginTop: '4px' }}>
-                            {analytics.totalInRange}
-                          </div>
+                <Panel title="Sales in the last 7 days" subtitle="Paid orders by the day they were placed (India time). Cancelled and returned orders are left out.">
+                  <div className="au-bar-chart">
+                    {data.sales.days.map(day => (
+                      <div className="au-bar-row" key={day.date}>
+                        <div className="au-bar-label">
+                          <span>{day.date === data.sales.today.date ? 'Today' : formatDate(day.date + 'T00:00:00+05:30')}</span>
+                          <span className="au-num au-muted">{day.orders} {day.orders === 1 ? 'order' : 'orders'} · {formatPrice(day.amount / 100)}</span>
                         </div>
-                        <div className="au-preview" style={{ padding: '14px' }}>
-                          <span className="au-muted" style={{ fontSize: 'var(--text-xs)' }}>Active order value</span>
-                          <div className="au-num" style={{ fontSize: '1.35rem', fontWeight: 700, marginTop: '4px' }}>
-                            {formatPrice(analytics.orderTotalMinor / 100)}
-                          </div>
-                        </div>
+                        <div className="au-bar-track"><div className="au-bar-fill" style={{ width: `${Math.round(day.amount / busiest * 100)}%` }} /></div>
                       </div>
+                    ))}
+                  </div>
+                </Panel>
 
-                      {analytics.breakdown.length === 0 ? (
-                        <p className="au-muted">No orders recorded in this period.</p>
-                      ) : (
-                        <div className="au-bar-chart">
-                          {analytics.breakdown.map(item => (
-                            <div className="au-bar-row" key={item.status}>
-                              <div className="au-bar-label">
-                                <span style={{ textTransform: 'capitalize' }}>{item.status.replace(/_/g, ' ')}</span>
-                                <span className="au-num au-muted">{item.count}</span>
-                              </div>
-                              <div className="au-bar-track">
-                                <div className="au-bar-fill" style={{ width: `${item.pct}%` }} />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {analytics.totalInRange > analytics.sampleSize && (
-                        <p className="au-muted" style={{ fontSize: 'var(--text-xs)' }}>
-                          Status breakdown reflects the latest {analytics.sampleSize} of {analytics.totalInRange} orders in this range.
-                        </p>
-                      )}
-                    </div>
-                  )}
+                <Panel title="Best sellers" subtitle="Units in paid orders over the last 30 days">
+                  {data.topProducts.length === 0 ? <p className="au-muted">No paid orders in the last 30 days.</p> : data.topProducts.map(product => (
+                    <Link className="au-activity" key={product.id} to={`/admin/inventory/${encodeURIComponent(product.id)}`}>
+                      <div><strong>{product.name}</strong><small>{formatPrice(product.amount / 100)}</small></div>
+                      <StatusBadge>{product.units} sold</StatusBadge>
+                    </Link>
+                  ))}
                 </Panel>
 
                 <Panel
@@ -290,8 +223,8 @@ export function AdminDashboardOverview() {
                           to={`/admin/orders?order=${encodeURIComponent(order._id)}`}
                         >
                           <div>
-                            <strong className="au-num">{order._id}</strong>
-                            <small>{new Date(order.createdAt).toLocaleString()}</small>
+                            <strong>{order.items?.[0] ? `${order.items[0].quantity} × ${order.items[0].name}` : 'Order'}{(order.items?.length ?? 0) > 1 && ` + ${order.items!.length - 1} more`}</strong>
+                            <small>{order.shippingAddress?.fullName ?? 'Customer'} · {formatPrice(order.totalMinor / 100)} · {formatDateTime(order.createdAt)}</small>
                           </div>
                           <div className="au-actions">
                             <StatusBadge tone={statusTone(order.status)}>
@@ -366,7 +299,7 @@ export function AdminDashboardOverview() {
                         <div className="au-activity" key={`${event.type}-${event.id}`}>
                           <div>
                             <strong style={{ textTransform: 'capitalize' }}>{event.action.replace(/[._]/g, ' ')}</strong>
-                            <small>{event.type} · {new Date(event.at).toLocaleString()}</small>
+                            <small>{event.type} · {formatDateTime(event.at)}</small>
                           </div>
                           <StatusBadge tone="neutral">{event.type}</StatusBadge>
                         </div>

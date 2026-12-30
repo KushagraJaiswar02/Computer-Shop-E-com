@@ -115,6 +115,9 @@ test('customer suspension and session races',liveOptions,async t=>{
     body:JSON.stringify({email:'admin@example.test',password})});
   assert.equal(signed.status,200);
   const signedCookie=signed.headers.getSetCookie().find(c => c.includes('compshop.sid=')).split(';')[0],signedToken=(await signed.json()).csrfToken;
-  const forbidden=await fetch(prodBase+suspend,{method:'POST',headers:{...headers,Cookie:signedCookie,'X-CSRF-Token':signedToken},body:JSON.stringify({reason:'test'})});
-  assert.equal(forbidden.status,404);
+  const allowed=await fetch(prodBase+suspend,{method:'POST',headers:{...headers,Cookie:signedCookie,'X-CSRF-Token':signedToken},body:JSON.stringify({reason:'test'})});
+  // Suspension works in production, on the server, and ends the customer's access.
+  assert.equal(allowed.status,200);
+  assert.equal((await User.findById(customer.id)).isActive,false);
+  assert.equal((await login(client(),'customer@example.test')).status,401);
 });

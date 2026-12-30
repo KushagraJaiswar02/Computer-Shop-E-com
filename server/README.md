@@ -4,6 +4,8 @@
 
 Authenticated customers review `GET /api/checkout/preview`, then submit `POST /api/checkout` with the quote fingerprint, a UUID checkout request ID, `paymentMethod: "online"`, and a shipping address (fullName, street, city, state, postalCode, phone). Online is the only accepted method for new orders. Writes use the existing session, Origin and CSRF contract. All amounts are INR paise. The current total is the merchandise subtotal. Shipping charges, additional taxes and discounts require an approved pricing rule.
 
+The account must have a confirmed email address (403 otherwise). After three unpaid orders lapse within 24 hours an account waits 15, then 60, then 360 minutes before it can hold stock again; paying clears the count. One network can hold ten unpaid orders at once. Prices below one rupee cannot be saved, published or ordered.
+
 Keep the same request ID and payload across timeouts. Creation returns 201 and an exact replay returns 200. Reusing the ID with changed input, submitting a stale quote, or requesting unavailable stock returns 409. A successful transaction stores immutable line snapshots, holds the units, writes audit events and clears the matching cart revision.
 
 Customer routes include `GET /api/orders?page=1&limit=20`, `GET /api/orders/:id`, and `POST /api/orders/:id/cancel`. Admins can list and read orders under `/api/admin/orders` and PATCH `/:id/status` there with an action of processing, shipped or delivered. List limits are 1–100.
@@ -12,7 +14,7 @@ Online orders start pending payment with a 15-minute inventory hold. They cannot
 
 Online orders await payment for 15 minutes. The server starts an expiry sweep on startup and scans batches of up to 50 every 30 seconds. Multiple instances can run concurrently. Release and audit commit together. Monitor structured order_expiry_failed and order_expiry_scan_failed errors. Investigate persistent counter mismatches before repairing inventory. There is no active-order TTL.
 
-Payment integration is not available yet. Checkout may create an online pending order and hold stock, but it does not collect money or claim payment success. The internal verified-payment operation is reserved for a future provider adapter. The adapter must authenticate provider messages, bind the provider transaction to this order, validate amount and currency, deduplicate events, and reconcile late captures and refunds. There is no public payment confirmation operation. A verified timely payment confirms the order while keeping inventory reserved until shipping. Existing historical COD orders remain readable; new COD orders are rejected.
+Without Razorpay settings, development checkout creates a pending order and holds stock without collecting money, and production checkout is refused. A verified timely payment confirms the order while keeping inventory reserved until shipping. Existing historical COD orders remain readable; new COD orders are rejected.
 
 This Node.js 22.18+ API uses a MongoDB replica set for accounts, sessions, request quotas and the catalogue. Run `pnpm install` from the repository root. For local development, copy `server/.env.example` to `server/.env` and use the included command to generate an independent 32-byte hex session secret.
 
@@ -32,6 +34,9 @@ Use relative paths under `/api` and `credentials: 'same-origin'` on requests and
 | POST /api/auth/login | `{ email, password }` | 200, `{ user, csrfToken }` and replacement session cookie |
 | GET /api/auth/me | Session cookie | 200, `{ user }`, or 401 |
 | POST /api/auth/logout | Empty body or `{}` | 204, cookie cleared |
+| POST /api/auth/verify-email/send, /api/auth/verify-email | `{}`, then `{ code }` | 202, then 200 `{ user }` |
+| POST /api/auth/forgot-password, /api/auth/reset-password | `{ email }`, then `{ email, code, newPassword }` | 202, then 204. Same answer for unknown addresses. |
+| POST /api/auth/admin-recovery/start, /complete | `{ email }`, then `{ email, code, secondFactor, newPassword }` | 202, then 204. Administrators only. |
 | PATCH /api/auth/change-password | `{ currentPassword, newPassword }` | 204, all earlier logins revoked |
 | GET /api/health | None | 200 when connected, 503 when disconnected |
 
@@ -86,7 +91,7 @@ The summary counts all orders and separately counts paid delivered orders. Captu
 
 ### Admin order operations
 
-`GET /api/admin/orders` supports server-side `q`, `status`, `paymentStatus`, `from`, `to`, `sort`, `page` and `limit`. Date filters are inclusive UTC calendar dates. Customer email comes from the current account record; purchased items and delivery addresses come from the order snapshot. Email or account data may be unavailable for historical records. Search uses bounded queries and can reject overly broad email matches.
+`GET /api/admin/orders` supports server-side `q`, `status`, `paymentStatus`, `from`, `to`, `sort`, `page` and `limit`. Date filters are inclusive calendar days in India (Asia/Kolkata). Stored times are UTC. Customer email comes from the current account record; purchased items and delivery addresses come from the order snapshot. Email or account data may be unavailable for historical records. Search uses bounded queries and can reject overly broad email matches.
 
 Admin order detail includes payment attempts and refund state. `GET /api/admin/orders/:id/history` provides paginated order and refund transition events. New events are committed with the associated transactional order or refund change; historical orders are not backfilled. Admins can PATCH `/:id/status` only through the existing fulfilment state machine and can POST `/:id/cancel` with a reason for pre-shipment orders. Paid admin cancellation requires a matching captured Razorpay attempt and queues the existing full-refund workflow. A queued or pending refund is not a processed refund. Shipped and delivered orders follow the separate sellable-return workflow.
 
@@ -115,7 +120,7 @@ finally { Remove-Item Env:ADMIN_PASSWORD, Env:ADMIN_NAME, Env:ADMIN_EMAIL, Env:A
 
 The password is not echoed and is passed through the child process environment. Do not use a shared machine or shell session for this operation. Choose a unique strong password and store it in a password manager. The CLI prints the new account ID and email on success. Sign in through the normal login page and open `/admin`; the backend checks the current role on each request. No customer is promoted. An existing email or administrator causes the operation to fail. A durable guard also prevents a second run after the first creation, including concurrent runs. The seed never creates an administrator.
 
-If credentials are lost, use the authenticated password-change flow when an active session and current password are available. Otherwise the database owner must use a separately reviewed credential-recovery procedure; this CLI does not reset or replace accounts.
+If credentials are lost, use the authenticated password-change flow when an active session and current password are available. Otherwise use Administrator recovery on the website, or `reset:admin-password` on the server; this CLI does not reset or replace accounts.
 
 ### Production provisioning design
 

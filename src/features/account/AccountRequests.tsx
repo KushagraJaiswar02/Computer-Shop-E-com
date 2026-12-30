@@ -72,6 +72,7 @@ export const AccountRequests: React.FC = () => {
               <AccountStatus status={request.status} />
             </div>
 
+            {request.productName && <p className="mt-3 text-xs font-semibold text-muted">About {request.productName}</p>}
             <p className="mt-3 whitespace-pre-wrap text-sm text-main dark:text-main leading-relaxed">
               {request.message}
             </p>

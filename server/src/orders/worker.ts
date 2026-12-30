@@ -4,8 +4,7 @@ import { Orders } from './service.js';
 
 export class ExpiryWorker {
   private cursor?: { date: Date; id: string };
-  private orders: Orders;
-  constructor(private connection: Connection) { this.orders = new Orders(connection); }
+  constructor(private connection: Connection, private orders = new Orders(connection)) {}
   async sweep() {
     const after = this.cursor;
     const rows = await this.connection.db!.collection<Order>('orders').find({
@@ -23,16 +22,16 @@ export class ExpiryWorker {
     return { scanned:rows.length, failures };
   }
 }
-export function startExpiryWorker(connection: Connection) {
-  const worker = new ExpiryWorker(connection);
+export function startExpiryWorker(connection: Connection, orders?: Orders) {
+  const worker = new ExpiryWorker(connection, orders);
   return startSweep(() => worker.sweep(),'order_expiry_scan_failed');
 }
-export function startSweep(sweep:()=>Promise<unknown>, failureEvent:string) {
+export function startSweep(sweep:()=>Promise<unknown>, failureEvent:string, intervalMs = 30000) {
   let stopped = false, timer: NodeJS.Timeout | undefined;
   async function tick() {
     try { await sweep(); }
     catch { console.error({ event:failureEvent }); }
-    if (!stopped) { timer = setTimeout(() => { running = tick(); },30000); timer.unref(); }
+    if (!stopped) { timer = setTimeout(() => { running = tick(); },intervalMs); timer.unref(); }
   }
   let running = tick();
   return async () => { stopped = true; clearTimeout(timer); await running; };

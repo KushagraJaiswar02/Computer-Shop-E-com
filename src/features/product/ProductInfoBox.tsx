@@ -140,9 +140,7 @@ export const ProductInfoBox: React.FC<ProductInfoBoxProps> = ({
               </>
             ) : (
               <span className="text-muted font-medium">
-                {product.stockStatus === 'backorder'
-                  ? 'Backorder · currently unavailable to add'
-                  : 'Currently out of stock'}
+                Currently out of stock
               </span>
             )}
           </div>

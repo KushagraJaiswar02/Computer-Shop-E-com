@@ -1,5 +1,6 @@
 import { MongoClient } from 'mongodb';
 import { z } from 'zod';
+import { parseTrustedProxies } from './proxy.js';
 
 const blockedProductionDatabases = new Set(['compshop_dev', 'compshop_test', 'test', 'admin', 'local', 'config']);
 
@@ -37,9 +38,10 @@ const origin = z.string().transform((value, ctx) => {
   return url.origin;
 });
 
+const mailbox = z.email().max(254);
 const schema = z.object({
-  RAZORPAY_MODE: z.literal('test').optional(),
-  RAZORPAY_KEY_ID: z.string().regex(/^rzp_test_[A-Za-z0-9]+$/).optional(),
+  RAZORPAY_MODE: z.enum(['test', 'live']).optional(),
+  RAZORPAY_KEY_ID: z.string().regex(/^rzp_(?:test|live)_[A-Za-z0-9]+$/).optional(),
   RAZORPAY_KEY_SECRET: z.string().regex(/^\S+$/).optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1).refine(value => value.trim() === value).optional(),
   NODE_ENV: z.enum(['development', 'test', 'production']),
@@ -50,17 +52,41 @@ const schema = z.object({
   FRONTEND_ORIGINS: z.string().transform(value => value.split(',')).pipe(z.array(origin).min(1)),
   SESSION_MAX_AGE_SECONDS: z.coerce.number().int().min(1).max(60 * 60 * 24 * 30).default(28800),
   SESSION_SAME_SITE: z.literal('lax').default('lax'),
-  TRUST_PROXY: z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]).refine(value => !value.endsWith('/0')).optional(),
+  TRUST_PROXY: z.string().transform((value, ctx) => {
+    const proxies = parseTrustedProxies(value);
+    if (proxies) return proxies;
+    ctx.addIssue({ code: 'custom', message: 'Expected IP addresses, CIDR ranges, private or cloudflare' });
+    return z.NEVER;
+  }).optional(),
+  MAIL_PROVIDER: z.enum(['smtp', 'resend', 'log']).optional(),
+  MAIL_FROM: z.string().trim().max(200).refine(value => mailbox.safeParse(/^[^<>\r\n"]*<([^<>]+)>$/.exec(value)?.[1] ?? value).success).optional(),
+  MAIL_REPLY_TO: mailbox.optional(),
+  SMTP_HOST: z.string().regex(/^[A-Za-z0-9.-]+$/).optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASSWORD: z.string().min(1).optional(),
+  RESEND_API_KEY: z.string().regex(/^\S+$/).optional(),
+  ADMIN_NOTIFICATION_EMAILS: z.string().transform(value => [...new Set(value.split(',').map(part => part.trim().toLowerCase()).filter(Boolean))])
+    .pipe(z.array(mailbox).max(10)).default([]),
 }).superRefine((env, ctx) => {
   const keys = ['RAZORPAY_MODE', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'] as const;
   if (keys.some(key => env[key] !== undefined)) {
     for (const key of keys) {
-      if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'Required for Razorpay Test Mode' });
+      if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'Required when Razorpay is enabled' });
     }
+    if (env.RAZORPAY_MODE && env.RAZORPAY_KEY_ID && !env.RAZORPAY_KEY_ID.startsWith('rzp_' + env.RAZORPAY_MODE + '_'))
+      ctx.addIssue({ code: 'custom', path: ['RAZORPAY_KEY_ID'], message: 'The key does not belong to RAZORPAY_MODE' });
+    if (env.RAZORPAY_MODE === 'live' && env.NODE_ENV !== 'production')
+      ctx.addIssue({ code: 'custom', path: ['RAZORPAY_MODE'], message: 'Live payments require NODE_ENV=production' });
     if (env.RAZORPAY_KEY_SECRET && env.RAZORPAY_KEY_SECRET === env.RAZORPAY_WEBHOOK_SECRET) {
       ctx.addIssue({ code: 'custom', path: ['RAZORPAY_WEBHOOK_SECRET'], message: 'Use an independent webhook secret' });
     }
   }
+  const needed = { smtp: ['MAIL_FROM', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD'], resend: ['MAIL_FROM', 'RESEND_API_KEY'], log: [] } as const;
+  for (const key of env.MAIL_PROVIDER ? needed[env.MAIL_PROVIDER] : [])
+    if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'Required by MAIL_PROVIDER' });
+  if (env.MAIL_PROVIDER === 'log' && env.NODE_ENV === 'production')
+    ctx.addIssue({ code: 'custom', path: ['MAIL_PROVIDER'], message: 'log prints one-time codes and is for development only' });
   if (!validMongoTransport(env.MONGODB_URI, env.NODE_ENV === 'production')) {
     ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message: 'Invalid database connection or TLS settings' });
   }
@@ -69,20 +95,26 @@ const schema = z.object({
   }
 });
 
+/** A setting only the operator can correct. Its message is safe to print. */
+export class ConfigurationError extends Error {}
+
 export type Environment = z.infer<typeof schema>;
 
 export function readEnvironment(source: NodeJS.ProcessEnv = process.env): Environment {
   for (const key of ['DEBUG', 'NODE_DEBUG', 'MONGODB_LOG_COMMAND', 'MONGODB_LOG_ALL']) {
-    if (source[key]?.trim()) throw new Error('Invalid server environment: ' + key);
+    if (source[key]?.trim()) throw new ConfigurationError('Invalid server environment: ' + key);
   }
-  if (source.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw new Error('Invalid server environment: NODE_TLS_REJECT_UNAUTHORIZED');
+  if (source.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw new ConfigurationError('Invalid server environment: NODE_TLS_REJECT_UNAUTHORIZED');
+  // Hosting dashboards often keep an optional variable as an empty string.
+  const optional = Object.fromEntries(Object.entries(source).filter(([key, value]) =>
+    value?.trim() || !/^(?:MAIL_|SMTP_|RESEND_|ADMIN_NOTIFICATION_EMAILS$|TRUST_PROXY$)/.test(key)));
   const result = schema.safeParse({
-    ...source,
+    ...optional,
     FRONTEND_ORIGINS: source.FRONTEND_ORIGINS ?? (source.RENDER === 'true' ? source.RENDER_EXTERNAL_URL : undefined),
   });
   if (!result.success) {
     const keys = new Set(result.error.issues.map(issue => issue.path[0]));
-    throw new Error(`Invalid server environment: ${[...keys].join(', ')}`);
+    throw new ConfigurationError(`Invalid server environment: ${[...keys].join(', ')}`);
   }
   return result.data;
 }

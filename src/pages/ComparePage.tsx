@@ -150,8 +150,8 @@ export const ComparePage: React.FC = () => {
                     Availability
                   </td>
                   {compareProducts.map(p => (
-                    <td key={p.id} className={`p-3.5 font-semibold ${p.stockStatus === 'out_of_stock' ? 'text-muted' : p.stockStatus === 'backorder' ? 'text-warning-ink' : 'text-success-ink'}`}>
-                      {p.stockStatus === 'in_stock' ? `In Stock (${p.stock})` : p.stockStatus === 'low_stock' ? `Low stock (${p.stock})` : p.stockStatus === 'backorder' ? 'Backorder' : 'Out of stock'}
+                    <td key={p.id} className={`p-3.5 font-semibold ${p.stockStatus === 'out_of_stock' ? 'text-muted' : 'text-success-ink'}`}>
+                      {p.stockStatus === 'in_stock' ? `In Stock (${p.stock})` : p.stockStatus === 'low_stock' ? `Low stock (${p.stock})` : 'Out of stock'}
                     </td>
                   ))}
                 </tr>

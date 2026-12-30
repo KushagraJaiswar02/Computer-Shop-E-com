@@ -1,3 +1,4 @@
+import { formatDateTime } from '../../lib/utils';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Boxes, Search } from 'lucide-react';
@@ -257,7 +258,7 @@ export function AdminInventoryPage() {
                         </div>
                       </td>
                       <td data-label="Last movement" className="au-muted">
-                        {p.inventoryUpdatedAt ? new Date(p.inventoryUpdatedAt).toLocaleString() : 'Not recorded'}
+                        {p.inventoryUpdatedAt ? formatDateTime(p.inventoryUpdatedAt) : 'Not recorded'}
                       </td>
                       <td data-label="Details">
                         <Link className="au-link" to={`/admin/inventory/${encodeURIComponent(p.id)}`}>
@@ -379,7 +380,7 @@ export function AdminInventoryDetailPage() {
                     {product.subcategoryName && ` / ${product.subcategoryName}`}
                   </strong>
                   <small>
-                    Last movement: {product.inventoryUpdatedAt ? new Date(product.inventoryUpdatedAt).toLocaleString() : 'Not recorded'}
+                    Last movement: {product.inventoryUpdatedAt ? formatDateTime(product.inventoryUpdatedAt) : 'Not recorded'}
                   </small>
                 </div>
               </div>
@@ -492,7 +493,7 @@ export function AdminInventoryDetailPage() {
               </small>
             </div>
             <span className="au-muted" style={{ fontSize: 'var(--text-xs)' }}>
-              {new Date(event.at).toLocaleString()}
+              {formatDateTime(event.at)}
             </span>
           </div>
         ))}

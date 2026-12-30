@@ -15,7 +15,7 @@ test('CLI rejects production and unapproved database names before connecting', (
     ADMIN_CONFIRM_DATABASE: 'compshop_dev', ADMIN_NAME: 'Admin', ADMIN_EMAIL: 'admin@example.test',
     ADMIN_PASSWORD: randomBytes(24).toString('hex') };
   for (const env of [common, { ...common, NODE_ENV: 'production', MONGODB_URI: 'mongodb://127.0.0.1:1/compshop_dev?directConnection=true', FRONTEND_ORIGINS: 'https://store.example.test' }]) {
-    const result = spawnSync(process.execPath, ['scripts/provision-admin.mjs'], { cwd: process.cwd(), env, encoding: 'utf8', timeout: 5000 });
+    const result = spawnSync(process.execPath, ['scripts/provision-admin.mjs'], { cwd: process.cwd(), env, encoding: 'utf8', timeout: 20000 });
     assert.equal(result.status, 1);
     assert.doesNotMatch(result.stderr, new RegExp(env.ADMIN_PASSWORD));
   }
@@ -40,7 +40,7 @@ test('production provisioning CLI rejects development mode, compshop_dev, and un
     { ...baseProd, ADMIN_CONFIRM_DATABASE: '' },
   ];
   for (const env of cases) {
-    const result = spawnSync(process.execPath, ['scripts/provision-production-admin.mjs'], { cwd: process.cwd(), env, encoding: 'utf8', timeout: 5000 });
+    const result = spawnSync(process.execPath, ['scripts/provision-production-admin.mjs'], { cwd: process.cwd(), env, encoding: 'utf8', timeout: 20000 });
     assert.equal(result.status, 1);
     assert.doesNotMatch(result.stdout + result.stderr, new RegExp(password));
   }

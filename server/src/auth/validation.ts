@@ -16,3 +16,11 @@ export const passwordChange = z.strictObject({ currentPassword, newPassword: pas
 export const emptyBody = z.strictObject({}).default({});
 export const mfaSetup = z.strictObject({ password: z.string().min(1).max(128) });
 export const mfaEnable = z.strictObject({ code: z.string().regex(/^\d{6}$/) });
+const emailCode = z.string().trim().regex(/^\d{6}$/);
+export const verifyEmail = z.strictObject({ code: emailCode });
+export const forgotPassword = z.strictObject({ email: accountEmail });
+export const resetPassword = z.strictObject({ email: accountEmail, code: emailCode, newPassword: password });
+// Administrator accounts control the whole shop, so a recovered one needs a longer password.
+export const adminPassword = password.min(12);
+export const adminRecovery = z.strictObject({ email: accountEmail, code: z.string().trim().max(20).regex(/^[A-Za-z0-9 -]+$/),
+  secondFactor: z.string().trim().toLowerCase().regex(/^(\d{6}|[0-9a-f]{10})$/), newPassword: adminPassword });
