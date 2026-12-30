@@ -117,7 +117,7 @@ test('unified navbar navigation, account menu, search and responsive layout', as
   await page.locator('input[name=password]').fill(registerPassword);
   await page.locator('input[name=confirmPassword]').fill(registerPassword);
   await page.locator('.account-ui form button[type=submit]').click();
-  await page.getByText('Account created. Sign in to continue.').waitFor();
+  await page.getByText('Account created. Sign in, then enter the code we emailed you.').waitFor();
 
   await go('/login');
   await page.locator('input[name=email]').fill(registerEmail);

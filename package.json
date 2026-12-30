@@ -11,6 +11,7 @@
     "test:auth:browser": "pnpm --filter @compshop/server build && node --test scripts/test-auth-browser.mjs",
     "test:cart:browser": "pnpm --filter @compshop/server build && node --test scripts/test-cart-browser.mjs",
     "test:catalog:browser": "pnpm --filter @compshop/server build && node --test scripts/test-catalog-browser.mjs",
+    "test:browser": "pnpm --filter @compshop/server build && pnpm build && node scripts/run-browser-tests.mjs",
     "check:demo": "node scripts/check-demo.mjs"
   },
   "dependencies": {

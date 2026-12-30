@@ -13,7 +13,7 @@ test('customer admin page uses E1 account controls and audit',async t=>{
   assert.equal((await ctx.request.post(origin+'/api/auth/login',{headers:{Origin:origin,'X-CSRF-Token':token},data:{email:'admin@example.test',password}})).status(),200);
   await go('/admin/customers');await page.getByLabel('Search customers').fill('alice@example.test');
   await page.getByRole('row').filter({hasText:'Alice Buyer'}).getByRole('button',{name:'View customer'}).click();
-  const dialog=page.getByRole('dialog');await dialog.getByText('Alice Buyer · alice@example.test').waitFor();
+  const dialog=page.getByRole('dialog');await dialog.getByText('alice@example.test',{exact:true}).waitFor();
   page.on('dialog',dialog=>dialog.accept());
   await dialog.getByLabel('Account action reason').fill('Investigation');await dialog.getByRole('button',{name:'Suspend customer'}).click();
   await dialog.getByText('Customer suspended.').waitFor();

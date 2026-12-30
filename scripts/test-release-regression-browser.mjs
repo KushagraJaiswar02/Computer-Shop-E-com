@@ -72,12 +72,12 @@ test('saved items survive refresh and a partial move keeps the unconfirmed item 
 
 test('a failed lazy storefront page keeps navigation and offers a reload', async t => {
   const { page, go } = await storeBrowser(t);
-  await page.route('**/src/pages/GamingPage.tsx*',route=>route.abort());
+  await page.route(/\/(src\/pages|assets)\/GamingPage[.-]/,route=>route.abort());
   await go('/gaming');
   await page.getByRole('alert').filter({hasText:'This page couldn’t load.'}).waitFor();
   await page.getByRole('button',{name:'Reload page'}).waitFor();
   await page.locator('header').getByRole('link',{name:/home/i}).waitFor();
-  await page.unroute('**/src/pages/GamingPage.tsx*');
+  await page.unroute(/\/(src\/pages|assets)\/GamingPage[.-]/);
   await page.getByRole('button',{name:'Reload page'}).click();
   await page.getByRole('heading',{level:1}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Reload page'}).count(),0);

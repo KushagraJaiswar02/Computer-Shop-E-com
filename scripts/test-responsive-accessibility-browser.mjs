@@ -55,7 +55,7 @@ test('responsive authentication has visible labels, confirmation and keyboard va
   assert.equal(await connection.db.collection('users').countDocuments({email:'responsive@example.test'}),0);
   await confirm.fill(credential);
   await confirm.press('Enter');
-  await page.getByText('Account created. Sign in to continue.',{exact:true}).waitFor();
+  await page.getByText('Account created. Sign in, then enter the code we emailed you.',{exact:true}).waitFor();
   assert.equal(await connection.db.collection('users').countDocuments({email:'responsive@example.test'}),1);
 });
 
@@ -194,7 +194,7 @@ test('admin operations and dialog focus fit compact and desktop viewports',async
       const modal=page.getByRole('dialog',{name:heading});
       await modal.waitFor();
       if (path==='/admin/orders') await modal.getByText(/Viewport GPU/).waitFor();
-      if (path==='/admin/customers') await modal.getByText('Responsive Customer · buyer@example.test',{exact:true}).waitFor();
+      if (path==='/admin/customers') await modal.getByText('buyer@example.test',{exact:true}).waitFor();
       if (path==='/admin/payments') await modal.getByText(/^Internal .* · Razorpay pay_Responsive/).waitFor();
       await fits(page,`${path} dialog ${width}`);
       assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
