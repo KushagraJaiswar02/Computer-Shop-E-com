@@ -9,7 +9,7 @@
 5. Select automatic payment capture in the Test Mode capture settings. An authorization alone leaves the shop order pending. [Capture settings](https://razorpay.com/blog/capture-settings-manage-failed-transactions)
 6. Open **Account & Settings → Website and app settings → Webhooks → Add New Webhook**. Enter your public HTTPS staging origin followed by `/api/webhooks/razorpay`, the configured webhook secret and an alert email. Select **payment.authorized**, **payment.captured**, **payment.failed**, **refund.created**, **refund.processed** and **refund.failed**. Click **Create Webhook**. The proxy must preserve the uncompressed JSON body, signature and event ID. [Dashboard instructions](https://razorpay.com/docs/webhooks/setup-edit-payments/)
 
-Omitting the whole group preserves reservation-only checkout in development. With `NODE_ENV=production`, checkout is refused until the group is configured. Partial, live, or shared-secret configurations fail validation.
+Omitting the whole group preserves reservation-only checkout in development. With `NODE_ENV=production`, checkout is refused until the group is configured. Partial or shared-secret configurations, and keys that do not match the mode, fail validation.
 
 ## Checkout and recovery
 
@@ -53,7 +53,7 @@ From the repository root run `pnpm --filter @compshop/server run build`, then `n
 
 Before inviting test customers, use the real Test Mode credentials on the HTTPS staging site. Match the shop order and Razorpay IDs, capture amount, failed attempt, browser-loss webhook delivery, paid cancellation and full processed refund in the Dashboard and staff Orders page. Redeliver a webhook and verify stock and refund counts stay stable.
 
-Live Mode requires a separate reviewed rollout, isolated live credentials and data, verified capture/refund operations, alerts and reconciliation ownership, and repeated staging acceptance. The configuration validator rejects live mode and live key IDs.
+Live Mode is supported by configuration: `RAZORPAY_MODE=live` with `rzp_live_` keys, in production only. It needs its own database, because the server refuses to start when test and live payment records would mix. The business creates the live keys and webhook, and should first repeat the staging checks above and make one small real purchase and refund.
 
 ## Group 5B safety changes and limitations
 

@@ -47,7 +47,7 @@ Counters live in MongoDB (`loginFailures`, `loginThrottles`, `loginChallenges`, 
 
 ## Still required
 
-- No password reset or staff unlock.
+- No staff unlock. Customers and administrators have separate emailed recovery; see `docs/DEPLOYMENT.md`.
 - Registration still answers 409 for an email that already has an account. Login does not reveal this, but registration does. Closing it needs email verification, so that both cases can give the same answer.
 - Passwords need only 8 characters, with no breached-password check.
 

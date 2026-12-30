@@ -1,3 +1,5 @@
+> Parts of this page describe the original browser-only prototype. [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) is the current list.
+
 # Production readiness notes
 
 This repository currently builds a client-side storefront prototype. The application has no backend API, database, payment provider, authentication service, image storage service, or server-side admin authorization. Browser state is not a production source of truth.
@@ -14,7 +16,7 @@ This repository currently builds a client-side storefront prototype. The applica
 | Checkout and payment | Form writes a local demo order preview; no order is submitted and no payment is collected | Order API, tax/shipping rules, idempotency, payment provider hosted/tokenized flow, webhook verification, fraud/error handling |
 | Shipping and returns | Store-specific terms are not configured | Retailer-approved policies, rates, regions, delivery estimates and return process |
 | Product reviews | Homepage data is explicitly sample content and is hidden | Genuine review ingestion/moderation and verified-purchase source |
-| Enquiries | Forms are stored in local browser state | Secure API, delivery/notification workflow, retention and privacy controls |
+| Enquiries | Stored by the API, managed in the admin area and emailed to staff | Retention period and privacy notice |
 
 The demo checkout deliberately calls the resulting record a local preview. It must not be used to accept orders or payment. Do not move payment credentials or authorization decisions into frontend code.
 
