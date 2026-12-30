@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { X, HelpCircle, Search, ChevronLeft, ChevronRight, Inbox } from 'lucide-react';
+import { Check, Copy, X, HelpCircle, Search, ChevronLeft, ChevronRight, Inbox } from 'lucide-react';
 import { useModalFocus } from '../../hooks/useModalFocus';
 
 export type StatusTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info';
@@ -526,3 +526,28 @@ export const AdminHelp: React.FC = () => {
     </>
   );
 };
+
+export function CopyChip({ value, display, title }: { value: string; display?: string; title?: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      // Clipboard API may be unavailable on insecure origins; fail silently.
+    }
+  }
+  return (
+    <button
+      type="button"
+      className={`au-od-copy${copied ? ' copied' : ''}`}
+      onClick={() => void copy()}
+      title={title ?? `Copy ${value}`}
+      aria-label={`Copy ${value}`}
+    >
+      <span>{copied ? 'Copied' : (display ?? value)}</span>
+      {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+    </button>
+  );
+}

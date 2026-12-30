@@ -36,6 +36,8 @@ test('register, confirm the email, check out, and reset a forgotten password', a
 
   await page.context().clearCookies(); await go('/login');
   await page.getByRole('link', { name: 'Forgot password?' }).click();
+  // The sign-in form also has an email field, and stays up until the reset page has loaded.
+  await page.getByRole('heading', { name: 'Reset your password' }).waitFor();
   await page.getByLabel('Email address').fill(email); await page.getByRole('button', { name: 'Send code' }).click();
   await page.getByLabel('6-digit code').fill(code(await until(() => mail.sent.find(message => /reset/i.test(message.subject)))));
   await page.getByLabel('New password', { exact: true }).fill(next); await page.getByLabel('Confirm new password', { exact: true }).fill('different-1');

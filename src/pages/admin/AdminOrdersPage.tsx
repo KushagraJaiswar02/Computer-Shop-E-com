@@ -8,7 +8,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Copy,
   CreditCard,
   History as HistoryIcon,
   MapPin,
@@ -27,6 +26,7 @@ import { providerPaymentLabel, refundLabel } from '../../features/checkout/payme
 import {
   AdminButton,
   AdminModal,
+  CopyChip,
   EmptyState,
   Field,
   LoadingSkeleton,
@@ -63,31 +63,6 @@ const shortId=(id:string)=>id.length>18 ? `${id.slice(0,8)}…${id.slice(-6)}` :
 const initials=(name:string)=>name.trim().split(/\s+/).slice(0,2).map(part=>part[0]?.toUpperCase()??'').join('') || 'C';
 const errorText=(error:unknown)=>error instanceof Error ? error.message : 'The request failed.';
 const path=(id:string)=>`/api/admin/orders/${encodeURIComponent(id)}` as const;
-
-function CopyChip({ value, display, title }: { value: string; display?: string; title?: string }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      // Clipboard API may be unavailable on insecure origins; fail silently.
-    }
-  }
-  return (
-    <button
-      type="button"
-      className={`au-od-copy${copied ? ' copied' : ''}`}
-      onClick={() => void copy()}
-      title={title ?? `Copy ${value}`}
-      aria-label={`Copy ${value}`}
-    >
-      <span>{copied ? 'Copied' : (display ?? value)}</span>
-      {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-    </button>
-  );
-}
 
 const STEP_ORDER = [
   { key: 'created', label: 'Created' },

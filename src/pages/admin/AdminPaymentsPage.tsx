@@ -2,12 +2,13 @@ import { formatDateTime } from '../../lib/utils';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
-import { AlertTriangle, CreditCard, RotateCcw, Search } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, CreditCard, Link2Off, RotateCcw, Search, ShieldAlert } from 'lucide-react';
 import { amount, useLoad } from '../../features/checkout/Orders';
 import { providerPaymentLabel, refundLabel } from '../../features/checkout/paymentLabels';
 import {
   AdminButton,
   AdminModal,
+  CopyChip,
   EmptyState,
   LoadingSkeleton,
   PageHeading,
@@ -91,10 +92,12 @@ type Detail = {
 type Exception = {
   kind: string;
   paymentId?: string;
-  orderId: string;
+  orderId?: string;
+  orderFound: boolean;
   providerOrderId?: string;
   status: string;
   providerStatus?: string;
+  createdAt?: string;
   updatedAt: string;
   issues: string[];
   orderStatus?: string;
@@ -102,6 +105,7 @@ type Exception = {
   refundStatus?: string;
   refundId?: string;
   amountMinor?: number;
+  notices?: number;
   lastError?: string;
 };
 
@@ -132,6 +136,38 @@ const issueText: Record<string, string> = {
   provider_check_error: 'The provider lookup failed. The payment outcome is unconfirmed.',
   provider_check_mismatch: 'Provider records did not match the shop payment details.',
   provider_check_unresolved: 'The provider lookup did not establish a final payment outcome.',
+};
+const issueTitle: Record<string, string> = {
+  missing_order: 'Payment without a shop order',
+  missing_binding: 'Payment not linked to a checkout',
+  amount_or_currency_mismatch: 'Amount does not match the order',
+  provider_order_mismatch: 'Razorpay order does not match',
+  reconciliation_required: 'Payment was not applied to its order',
+  outcome_pending_investigation: 'Payment still being processed',
+  capture_order_needs_investigation: 'Money received for an unpaid order',
+  payment_order_status_mismatch: 'Payment and order disagree',
+  refund_missing_payment: 'Refund without a payment',
+  refund_payment_mismatch: 'Refund does not match the payment',
+  refund_needs_followup: 'Refund not finished',
+  external_refund_needs_review: 'Refund made in Razorpay',
+  webhook_event_not_applied: 'Payment not linked to this shop',
+  provider_check_error: 'Payment check failed',
+  provider_check_mismatch: 'Razorpay details do not match',
+  provider_check_unresolved: 'No completed payment found',
+};
+/** What to do about it, in the shop's words. */
+const issueAdvice: Record<string, string> = {
+  webhook_event_not_applied:
+    'Look the payment up in Razorpay. It usually belongs to a test, or to another site using the same Razorpay account. If a customer of this shop paid, refund it there.',
+  provider_check_unresolved:
+    'Usually the customer closed the payment window. Nothing to do unless they say they were charged; then look the order up in Razorpay.',
+  provider_check_error: 'The shop checks again on its own. If this stays for a day, look the order up in Razorpay.',
+  provider_check_mismatch: 'Compare the amount and payment with Razorpay before sending anything out.',
+  missing_order: 'Look the payment up in Razorpay. If money was taken, refund it there.',
+  capture_order_needs_investigation: 'Do not dispatch yet. The shop normally refunds this on its own; check the refund on the order.',
+  reconciliation_required: 'Do not dispatch yet. Compare the order with Razorpay, and check whether a refund has started.',
+  outcome_pending_investigation: 'Give it a few minutes. If it stays here, compare the order with Razorpay.',
+  refund_needs_followup: 'Refunds are retried automatically. If it is marked failed, open Refunds to retry it.',
 };
 const confirmedIssues = new Set([
   'missing_order',
@@ -652,6 +688,92 @@ function AllowFulfilment({ refundId, amountMinor, done }: { refundId: string; am
   );
 }
 
+function ExceptionCard({ item, reload }: { item: Exception; reload: () => void }) {
+  const [main] = item.issues;
+  const mismatch = item.kind !== 'binding' && item.issues.some(issue => confirmedIssues.has(issue));
+  const known = Object.prototype.hasOwnProperty.call(issueTitle, main);
+  const title = known ? issueTitle[main] : 'Payment needs a check';
+  const advice = item.issues.map(issue => (Object.prototype.hasOwnProperty.call(issueAdvice, issue) ? issueAdvice[issue] : '')).find(Boolean);
+  const order = item.orderId ? encodeURIComponent(item.orderId) : '';
+  const hasCheckout = !!order && ['payment', 'binding'].includes(item.kind) && !item.issues.includes('missing_binding');
+  const ids: [string, string | undefined][] = [
+    ['Shop order', item.orderId],
+    ['Razorpay order', item.providerOrderId],
+    ['Razorpay payment', item.paymentId],
+    ['Razorpay refund', item.refundId],
+  ];
+  const states = [
+    item.providerStatus && providerPaymentLabel(item.providerStatus),
+    item.orderStatus && `Order ${label(item.orderStatus)}`,
+    item.refundStatus && refundLabel(item.refundStatus),
+    (item.notices ?? 0) > 1 && `${item.notices} notifications`,
+  ].filter(Boolean) as string[];
+  return (
+    <article className={`au-ex-card ${mismatch ? 'tone-danger' : 'tone-warning'}`} aria-label={title}>
+      <header className="au-ex-head">
+        <span className="au-ex-icon" aria-hidden="true">
+          {mismatch ? <ShieldAlert size={18} /> : item.kind === 'event' ? <Link2Off size={18} /> : <AlertTriangle size={18} />}
+        </span>
+        <div className="au-ex-heading">
+          <h2>{title}</h2>
+          <p className="au-muted">
+            {item.createdAt ? `First seen ${fmt(item.createdAt)}` : `Updated ${fmt(item.updatedAt)}`}
+          </p>
+        </div>
+        {!!item.amountMinor && <strong className="au-ex-amount au-num">{amount(item.amountMinor)}</strong>}
+      </header>
+
+      <ul className="au-ex-issues">
+        {item.issues.map(issue => (
+          <li key={issue}>
+            <StatusBadge tone={confirmedIssues.has(issue) && item.kind !== 'binding' ? 'danger' : 'warning'}>
+              {confirmedIssues.has(issue) && item.kind !== 'binding' ? 'Mismatch' : 'Check'}
+            </StatusBadge>
+            <span>
+              {issueDescription(item.kind, issue)}
+              {!Object.prototype.hasOwnProperty.call(issueText, issue) && <> <code>{issue}</code></>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {advice && (
+        <p className="au-ex-advice">
+          <strong>What to do:</strong> {advice}
+        </p>
+      )}
+      {item.lastError && <p role="status" className="au-ex-advice">{item.lastError}</p>}
+      {item.kind === 'external_refund' && item.refundId && (
+        <AllowFulfilment refundId={item.refundId} amountMinor={item.amountMinor ?? 0} done={reload} />
+      )}
+
+      <dl className="au-ex-ids">
+        {ids.map(([name, value]) => value && (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd><CopyChip value={value} /></dd>
+          </div>
+        ))}
+      </dl>
+
+      <footer className="au-ex-foot">
+        <div className="au-ex-states">
+          {states.map(state => <StatusBadge key={state}>{state}</StatusBadge>)}
+        </div>
+        <div className="au-ex-actions">
+          {hasCheckout && <Link className="au-link" to={`/admin/payments?order=${order}`}>View payment</Link>}
+          {item.orderFound && order ? (
+            <Link className="au-link au-ex-open" to={`/admin/orders?order=${order}`}>
+              View order <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          ) : (
+            <span className="au-muted">No matching order in this shop</span>
+          )}
+        </div>
+      </footer>
+    </article>
+  );
+}
+
 export function AdminPaymentExceptionsPage() {
   const [page, setPage] = useState(1);
   const { data, error, reload } = useLoad<{ exceptions: Exception[]; total: number }>(
@@ -661,7 +783,7 @@ export function AdminPaymentExceptionsPage() {
     <div className="au-stack">
       <PageHeading
         title="Payment exceptions"
-        description="Read-only checks on stored payment and refund records. Processing and pending states require investigation."
+        description="Payments and refunds that do not line up with an order. Each one says what happened and what to do."
       />
       {error && (
         <Panel>
@@ -676,49 +798,21 @@ export function AdminPaymentExceptionsPage() {
       {!data && !error && <LoadingSkeleton rows={4} label="Loading exceptions" />}
       {data && !data.exceptions.length && (
         <EmptyState
-          icon={<AlertTriangle size={20} />}
+          icon={<CheckCircle2 size={20} />}
           title="No payment exceptions"
           description="All checked payment and refund records are consistent."
         />
       )}
-      {data?.exceptions.map((item, index) => (
-        <Panel
-          key={`${item.kind}-${item.orderId}-${item.paymentId}-${index}`}
-          title={`${label(item.kind)} · Order ${item.orderId}`}
-          subtitle={`Updated ${fmt(item.updatedAt)}`}
-          action={
-            <Link className="au-link" to={`/admin/orders?order=${encodeURIComponent(item.orderId)}`}>
-              View order →
-            </Link>
-          }
-        >
-          {item.lastError && <p role="status">{item.lastError}</p>}
-          {item.kind === 'external_refund' && item.refundId && (
-            <AllowFulfilment refundId={item.refundId} amountMinor={item.amountMinor ?? 0} done={reload} />
-          )}
-          <p className="au-muted" style={{ marginBottom: '10px' }}>
-            Provider order {item.providerOrderId ?? 'Not recorded'} · Payment {item.paymentId ?? 'Not recorded'} · Shop
-            record {item.status} · {providerPaymentLabel(item.providerStatus)} · Order{' '}
-            {item.orderStatus ?? 'Unavailable'} ·{' '}
-            {item.refundStatus ? refundLabel(item.refundStatus) : 'No refund recorded'}
-          </p>
-          <ul style={{ paddingLeft: '18px', margin: 0 }}>
-            {item.issues.map(issue => (
-              <li key={issue} style={{ marginBottom: '6px' }}>
-                <StatusBadge tone={confirmedIssues.has(issue) && item.kind !== 'binding' ? 'danger' : 'warning'}>
-                  {confirmedIssues.has(issue) && item.kind !== 'binding' ? 'Recorded mismatch' : 'Investigate'}
-                </StatusBadge>{' '}
-                {issueDescription(item.kind, issue)} <code>{issue}</code>
-              </li>
-            ))}
-          </ul>
-        </Panel>
+      {data?.exceptions.map(item => (
+        <ExceptionCard
+          key={[item.kind, item.orderId, item.providerOrderId, item.paymentId, item.refundId].join('|')}
+          item={item}
+          reload={reload}
+        />
       ))}
       {data && !!data.exceptions.length && (
-        <p className="au-muted">
-          Automatic reconciliation can retry or exhaust its check budget. These records omit the retry schedule and
-          remaining attempts. For a persistent exception, match the stored identifiers in Razorpay and follow the
-          existing staff reconciliation process.
+        <p className="au-muted au-ex-note">
+          The shop keeps checking most of these on its own, and they disappear once the records agree.
         </p>
       )}
       {data && <PaginationBar page={page} total={data.total} label="exceptions" onPageChange={setPage} />}

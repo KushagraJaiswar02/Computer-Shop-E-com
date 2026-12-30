@@ -84,4 +84,16 @@ test('admin payment and refund views use bounded, authorized database reads',liv
   assert.equal(all.data.total,4);
   assert(all.data.exceptions.find(item=>item.orderId===orphanId).issues.includes('refund_missing_payment'));
   assert(all.data.exceptions.find(item=>item.orderId===pendingId).issues.includes('missing_order'));
+  // The page links to an order only when orderFound is true.
+  assert.equal(all.data.exceptions.find(item=>item.orderId===pendingId).orderFound,false);
+  assert.equal(all.data.exceptions.find(item=>item.orderId===orphanId).orderFound,false);
+  assert(all.data.exceptions.filter(item=>item.orderId===order.id).every(item=>item.orderFound));
+  const notice=(id,paymentId,orderId)=>({_id:id,digest:id,event:{providerPaymentId:paymentId,providerOrderId:orderId,status:'captured',amountMinor:900,currency:'INR'},status:'retry',tries:3,createdAt:now,updatedAt:now});
+  await db.collection('razorpayEvents').insertMany([notice('evt_a','pay_Other','order_Other'),notice('evt_b','pay_Other','order_Other'),
+    notice('evt_c','pay_Pending','order_Pending123')]);
+  const events=(await admin('/admin/payment-exceptions?limit=20')).data.exceptions.filter(item=>item.kind==='event');
+  assert.equal(events.length,2,'notifications about one payment are one exception');
+  const other=events.find(item=>item.paymentId==='pay_Other');
+  assert.equal(other.notices,2);assert.equal(other.orderFound,false);assert.equal('orderId' in other,false);
+  assert.equal(events.find(item=>item.paymentId==='pay_Pending').orderId,pendingId,'the shop order is found through the Razorpay order');
 });

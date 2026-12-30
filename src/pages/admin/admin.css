@@ -1623,3 +1623,69 @@ a.au-activity:hover strong { color: var(--au-accent); }
   .au-cd-footnote { padding: 10px 14px; }
   .au-cd-order-grid { grid-template-columns: 1fr; }
 }
+
+/* Payment exceptions */
+.au-ex-card {
+  --au-ex-tone: var(--color-warning);
+  --au-ex-text: var(--color-warning-text);
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 20px;
+  background: var(--au-panel);
+  border: 1px solid var(--au-line);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--au-shadow-sm);
+}
+.au-ex-card.tone-danger { --au-ex-tone: var(--color-danger); --au-ex-text: var(--color-danger-text); }
+.au-ex-head { display: flex; align-items: center; gap: 14px; }
+.au-ex-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgb(var(--au-ex-tone) / 0.14);
+  color: rgb(var(--au-ex-text));
+}
+.au-ex-heading { flex: 1; min-width: 0; }
+.au-ex-heading h2 { margin: 0; font-size: 1.02rem; line-height: 1.35; }
+.au-ex-heading p { margin-top: 2px; font-size: var(--text-xs); }
+.au-ex-amount { font-size: 1.1rem; white-space: nowrap; }
+.au-ex-issues { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.au-ex-issues li { display: flex; align-items: flex-start; gap: 10px; line-height: 1.5; }
+.au-ex-issues .au-pill { flex: none; }
+.au-ex-advice {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--au-soft);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.au-ex-ids { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 0; }
+.au-ex-ids > div { min-width: 0; max-width: 100%; }
+.au-ex-ids dt { margin-bottom: 4px; color: var(--au-muted); font-size: var(--text-xs); }
+.au-ex-ids dd { margin: 0; }
+.au-ex-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--au-line);
+  font-size: var(--text-sm);
+}
+.au-ex-states, .au-ex-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.au-ex-states { gap: 6px; }
+.au-ex-actions { margin-left: auto; }
+.au-ex-open { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.au-ex-note { font-size: var(--text-xs); }
+@media (max-width: 520px) {
+  .au-ex-card { padding: 16px; }
+  .au-ex-head { flex-wrap: wrap; }
+  .au-ex-actions { margin-left: 0; }
+}
